@@ -1,5 +1,6 @@
 import "server-only";
 import type { BookingField, BookingFormState } from "@/lib/booking";
+import { rateLimitIpKey } from "@/server/client-ip";
 import {
   checkFormToken,
   createFormToken,
@@ -129,7 +130,10 @@ export async function processBookingSubmission(
   }
 
   // No await between check and record, so parallel submits cannot slip through.
-  const keys = { ip: ctx.clientIp, phone: parsed.data.phone };
+  const keys = {
+    ip: ctx.clientIp === null ? null : rateLimitIpKey(ctx.clientIp),
+    phone: parsed.data.phone,
+  };
   if (!consumeQuota(deps.limiters, keys, ctx.nowMs)) {
     return { ok: false, state: { status: "rate_limited", values } };
   }

@@ -274,16 +274,32 @@ describe("rate limits", () => {
     });
   });
 
+  const saved = { ok: true, saved: true };
+  // A distinct phone each time, so only the IP limit can apply.
+  const fromPhone = (i: number) => form({ phone: `091234560${i}` });
+
   it("limits each client IP to 5 requests", async () => {
     const deps = makeDeps();
     for (let i = 0; i < 5; i += 1) {
-      await submit(deps, form({ phone: `091234560${i}` }));
+      await expect(submit(deps, fromPhone(i))).resolves.toEqual(saved);
     }
     await expect(submit(deps)).resolves.toEqual(limited);
-    await expect(submit(deps, form(), "203.0.113.8")).resolves.toEqual({
-      ok: true,
-      saved: true,
-    });
+    await expect(submit(deps, form(), "203.0.113.8")).resolves.toEqual(saved);
+  });
+
+  it("shares one quota within an IPv6 /64", async () => {
+    const deps = makeDeps();
+    const first = "2001:db8:0:1::a";
+    const second = "2001:db8:0:1::b";
+    for (let i = 0; i < 5; i += 1) {
+      const ip = i % 2 === 0 ? first : second;
+      await expect(submit(deps, fromPhone(i), ip)).resolves.toEqual(saved);
+    }
+    for (const ip of [first, second]) {
+      await expect(submit(deps, form(), ip)).resolves.toEqual(limited);
+    }
+    const otherNetwork = "2001:db8:0:2::a";
+    await expect(submit(deps, form(), otherNetwork)).resolves.toEqual(saved);
   });
 
   it("skips the IP limiter when the IP is unknown", async () => {
