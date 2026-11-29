@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { siteConfig } from "@/config/site";
+import { metadata as priceListMetadata } from "./bang-gia/page";
 import { metadata } from "./layout";
 import robots from "./robots";
+import { metadata as electricalMetadata } from "./sua-dien/page";
+import { metadata as plumbingMetadata } from "./sua-nuoc/page";
 import sitemap from "./sitemap";
 
 describe("SEO baseline", () => {
@@ -17,8 +20,31 @@ describe("SEO baseline", () => {
     expect(robots().sitemap).toBe(`${siteConfig.url}/sitemap.xml`);
   });
 
-  it("includes the home URL in the sitemap", () => {
-    expect(sitemap().map((entry) => entry.url)).toContain(siteConfig.url);
+  it("lists exactly the six indexable pages in the sitemap", () => {
+    expect(sitemap().map((entry) => entry.url)).toEqual([
+      siteConfig.url,
+      `${siteConfig.url}/sua-dien`,
+      `${siteConfig.url}/sua-nuoc`,
+      `${siteConfig.url}/bang-gia`,
+      `${siteConfig.url}/dat-lich`,
+      `${siteConfig.url}/chinh-sach-bao-mat`,
+    ]);
+  });
+
+  it("keeps the booking success page out of the sitemap", () => {
+    expect(sitemap().map((entry) => entry.url)).not.toContain(
+      `${siteConfig.url}/dat-lich/thanh-cong`,
+    );
+  });
+
+  it.each([
+    ["/sua-dien", electricalMetadata],
+    ["/sua-nuoc", plumbingMetadata],
+    ["/bang-gia", priceListMetadata],
+  ])("gives %s a title, description and canonical", (path, page) => {
+    expect(page.title).toBeTruthy();
+    expect(page.description).toBeTruthy();
+    expect(page.alternates?.canonical).toBe(path);
   });
 
   it("sets metadataBase to the site URL origin", () => {
