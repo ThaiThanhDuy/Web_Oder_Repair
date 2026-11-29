@@ -15,7 +15,10 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.integration.test.ts"],
+    include: [
+      "src/**/*.integration.test.ts",
+      "scripts/**/*.integration.test.mjs",
+    ],
     env: {
       DATABASE_URL:
         process.env.DATABASE_URL ??
