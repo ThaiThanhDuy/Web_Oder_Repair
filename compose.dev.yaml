@@ -1,0 +1,22 @@
+# Local development database only. Credentials are non-secret dev defaults.
+name: web-order-repair-dev
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: app_dev
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app_dev_password
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # Postgres 18 images expect the mount here, not at .../data.
+      - pgdata-dev:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app_dev"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  pgdata-dev: {}
