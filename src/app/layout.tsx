@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { StickyCallBar } from "@/components/call-bar";
+import { LocalBusinessJsonLd } from "@/components/local-business-jsonld";
 import { SiteFooter } from "@/components/site-footer";
 import { SampleBanner, SiteHeader } from "@/components/site-header";
 import { siteConfig } from "@/config/site";
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: siteConfig.locale,
     siteName: siteConfig.name,
-    url: "/",
+    // No url here: pages inherit openGraph, so it would point them all home.
   },
   alternates: { canonical: "/" },
   formatDetection: { telephone: false },
@@ -46,6 +47,7 @@ export default function RootLayout({
         <main id="main">{children}</main>
         <SiteFooter />
         <StickyCallBar />
+        <LocalBusinessJsonLd />
       </body>
     </html>
   );

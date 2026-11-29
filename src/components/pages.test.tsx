@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { ServicePage } from "./service-page";
 import PriceListPage from "@/app/bang-gia/page";
+import PrivacyPolicyPage from "@/app/chinh-sach-bao-mat/page";
+import ErrorPage from "@/app/error";
+import NotFound from "@/app/not-found";
 import ElectricalRoute from "@/app/sua-dien/page";
 import PlumbingRoute from "@/app/sua-nuoc/page";
 import { priceList, pricesFor } from "@/content/prices";
@@ -140,5 +143,65 @@ describe("Price list page", () => {
 
       expectPriceRows(within(section).getByRole("table"), CATEGORIES[index]!);
     });
+  });
+});
+
+describe("Privacy policy page", () => {
+  it("has one main heading and the legal review notice with a badge", () => {
+    render(<PrivacyPolicyPage />);
+
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText("Mẫu")).toBeInTheDocument();
+    expect(screen.getByText(/^Bản mẫu —/)).toHaveTextContent(
+      "Bản mẫu — chủ doanh nghiệp cần rà soát theo quy định pháp luật về bảo vệ dữ liệu cá nhân.",
+    );
+  });
+
+  it("states retention, no selling and the hotline for data requests", () => {
+    const { container } = render(<PrivacyPolicyPage />);
+
+    expect(container).toHaveTextContent("24 tháng sau khi yêu cầu hoàn tất");
+    expect(container).toHaveTextContent("không bán dữ liệu cá nhân");
+    expect(container).toHaveTextContent(
+      "xem, chỉnh sửa hoặc xóa dữ liệu cá nhân của mình bằng cách gọi hotline 0900 000 000",
+    );
+  });
+});
+
+describe("Not found page", () => {
+  it("is in Vietnamese and links home and to the hotline", () => {
+    render(<NotFound />);
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Không tìm thấy trang",
+    );
+    expect(screen.getByRole("link", { name: "Về trang chủ" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+    expect(
+      screen.getByRole("link", { name: "Gọi 0900 000 000" }),
+    ).toHaveAttribute("href", "tel:+84900000000");
+  });
+});
+
+describe("Error boundary", () => {
+  it("offers retry, call and Zalo", () => {
+    const reset = vi.fn();
+    render(<ErrorPage reset={reset} />);
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Đã có lỗi xảy ra",
+    );
+    expect(
+      screen.getByRole("link", { name: "Gọi 0900 000 000" }),
+    ).toHaveAttribute("href", "tel:+84900000000");
+    expect(screen.getByRole("link", { name: "Nhắn Zalo" })).toHaveAttribute(
+      "href",
+      "https://zalo.me/0900000000",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(reset).toHaveBeenCalledOnce();
   });
 });

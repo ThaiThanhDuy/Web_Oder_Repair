@@ -383,3 +383,7 @@ Page, form, action, success per Design + interfaces; urgent hotline box above th
 
 ## Notes from implementation / review
 <!-- agents append here: blockers, diagnoses, follow-ups -->
+- T7 (og:url fix): the root layout's `openGraph.url: "/"` was inherited by pages without their own `openGraph`; rendered `/sua-dien`, `/sua-nuoc` and `/bang-gia` had `og:url` = home. Removed `url` from the root `openGraph` (pages, home included, now emit no `og:url`; canonical is unchanged). Guarded by `seo.test.ts`. A page that adds its own `openGraph` replaces the root object (shallow merge).
+- T7: `not-found.tsx` sets `alternates: {}` so the 404 page does not inherit the root canonical `/`. T12 pages must set their own `alternates.canonical`.
+- T7 follow-up (not changed): `error.tsx` uses `reset` as specified. The Next 16.4.6 docs recommend the `retry` prop: `reset` re-renders without re-fetching, so it may not recover from a Server Component error (relevant to the dynamic `/dat-lich`). Decide whether to switch.
+- T7 follow-up for T10/T11 and 005: the sample privacy text says phone/IP may be kept hashed in memory for spam protection, the IP is not stored with the request, and requests are kept 24 months after completion. Nothing purges data automatically yet (005).

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Same bolt + droplet mark as the header logo. -->
+  <rect width="32" height="32" rx="8" fill="#082f49" />
+  <path d="M11.5 5 4.5 18h5L8 27l9-14h-5.2l1.7-8Z" fill="#f59e0b" />
+  <path d="M22.5 9.5S17 16.2 17 20.5a5.5 5.5 0 0 0 11 0c0-4.3-5.5-11-5.5-11Z" fill="#06b6d4" />
+</svg>
