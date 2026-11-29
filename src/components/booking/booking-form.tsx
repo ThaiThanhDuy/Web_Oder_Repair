@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import type { submitBooking } from "@/app/dat-lich/actions";
 import {
   AlertIcon,
@@ -191,7 +191,12 @@ export function BookingForm({
   // React resets the form after an action; the reset restores these defaults.
   const values = state.status === "idle" ? {} : state.values;
   const errors = state.status === "invalid" ? state.fieldErrors : {};
-  const token = state.status === "retry" ? state.formToken : initialToken;
+  // Later results carry no token and, with JS, `initialToken` is not reissued.
+  const [retryToken, setRetryToken] = useState<string | null>(null);
+  if (state.status === "retry" && state.formToken !== retryToken) {
+    setRetryToken(state.formToken); // React re-renders before committing.
+  }
+  const token = retryToken ?? initialToken;
 
   return (
     <form action={formAction} aria-labelledby="booking-form-title">

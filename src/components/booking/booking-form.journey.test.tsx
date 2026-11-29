@@ -193,8 +193,6 @@ describe("after an expired token was replaced", () => {
     return page;
   }
 
-  // `it.fails` passes on any failure, so the steps leading up to each bug are
-  // asserted here by tests that must pass.
   it.each([
     ["invalid", expiredThenInvalid],
     ["server_error", expiredThenServerError],
@@ -206,40 +204,38 @@ describe("after an expired token was replaced", () => {
     expect(screen.getByRole("button", { name: "Gửi yêu cầu" })).toBeEnabled();
   });
 
-  // KNOWN BUG (spec Notes, T12 follow-up): the hidden formToken is the retry
-  // token only while the state is "retry"; any later state restores the expired
-  // `initialToken`. `it.fails` = expected to fail until booking-form.tsx keeps
-  // the latest retry token. When these start "failing", change them to `it`.
-  it.fails(
-    "BUG: keeps a usable token when the next result is invalid",
-    async () => {
-      const page = await expiredThenInvalid();
+  it("BUG: keeps a usable token when the next result is invalid", async () => {
+    const page = await expiredThenInvalid();
 
-      expect(page.token()).not.toBe(INITIAL_TOKEN);
-    },
-  );
+    expect(page.token()).not.toBe(INITIAL_TOKEN);
+  });
 
-  it.fails(
-    "BUG: saves the corrected form after an invalid result",
-    async () => {
-      const page = await expiredThenInvalid();
+  it("BUG: saves the corrected form after an invalid result", async () => {
+    const page = await expiredThenInvalid();
 
-      await expect(page.send(LATE + 20_000)).resolves.toBe("ok");
-    },
-  );
+    await expect(page.send(LATE + 20_000)).resolves.toBe("ok");
+  });
 
-  it.fails("BUG: saves a resend after a server error", async () => {
+  it("BUG: saves a resend after a server error", async () => {
     const page = await expiredThenServerError();
 
     await expect(page.send(LATE + 20_000)).resolves.toBe("ok");
   });
 
-  it.fails(
-    "BUG: does not report expired again after a rate limit",
-    async () => {
-      const page = await expiredThenRateLimited();
+  it("BUG: does not report expired again after a rate limit", async () => {
+    const page = await expiredThenRateLimited();
 
-      await expect(page.send(LATE + 20_000)).resolves.toBe("rate_limited");
-    },
-  );
+    await expect(page.send(LATE + 20_000)).resolves.toBe("rate_limited");
+  });
+
+  it("keeps the newest token when it expires more than once", async () => {
+    const page = open();
+    await expect(page.send(LATE)).resolves.toBe("expired");
+    await expect(page.send(LATE + 3 * HOUR_MS)).resolves.toBe("expired");
+
+    page.type("phone", "123");
+    await page.send(LATE + 3 * HOUR_MS + 10_000);
+
+    expect(page.token()).toBe(createFormToken(LATE + 3 * HOUR_MS, SECRET));
+  });
 });

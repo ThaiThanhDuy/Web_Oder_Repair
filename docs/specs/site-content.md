@@ -276,7 +276,7 @@ Vietnamese messages (exact): name "Vui lòng nhập họ tên (2–80 ký tự)"
 export async function submitBooking(prev: BookingFormState, fd: FormData): Promise<BookingFormState>;
 ```
 Inside `try`: `getServerEnv()`, `getClientIp(await headers(), env.TRUSTED_PROXY_HOPS)`, `processBookingSubmission(fd, { nowMs: Date.now(), clientIp }, { insert: insertRepairRequest, secret: env.FORM_TOKEN_SECRET, limiters: bookingLimiters })`; any throw → `{ status: "server_error", values: readBookingForm(fd).raw }` + log fixed string only. After the `try`: if `ok` → `redirect("/dat-lich/thanh-cong")` (outside try/catch — redirect throws).
-`BookingForm` (`"use client"`): `(p: { action: typeof submitBooking; initialToken: string })`, `useActionState(p.action, BOOKING_INITIAL_STATE)`; hidden `formToken` = `state.status === "retry" ? state.formToken : p.initialToken`; inputs use `defaultValue`/`defaultChecked` from `state.values` (React resets forms after actions; defaults re-apply). Category + urgency are radio cards (default urgency `urgent`).
+`BookingForm` (`"use client"`): `(p: { action: typeof submitBooking; initialToken: string })`, `useActionState(p.action, BOOKING_INITIAL_STATE)`; hidden `formToken` = the latest `retry` result's `state.formToken` if there has been one, else `p.initialToken` (kept in component state, updated during render; later `invalid`/`rate_limited`/`server_error` results keep it. Without JS each post re-renders the page with empty component state: a `retry` render holds `state.formToken`, any other holds the newly issued `p.initialToken`); inputs use `defaultValue`/`defaultChecked` from `state.values` (React resets forms after actions; defaults re-apply). Category + urgency are radio cards (default urgency `urgent`).
 
 ### Env / ops
 `env.example` adds:
@@ -394,7 +394,7 @@ Page, form, action, success per Design + interfaces; urgent hotline box above th
   - With JS: values survive React's post-action form reset (also after editing radios), fresh token used on "Gửi lại", pending state shown, client-side redirect, no console errors; no horizontal overflow at 360/768/1280.
   - Unreachable DB: `server_error` with input kept; the only app log line was `booking: insert failed ECONNREFUSED`. No test name/phone/address in server logs. Test rows deleted afterwards. Lighthouse not run.
 - T12 (PII in dev logs): `next dev` logs Server Function arguments by default, and `submitBooking`'s `prev` echoes the user's values (Next's formatter printed name and address for a sample state). Set `logging.serverFunctions: false` in `next.config.ts`; a dev run with two submits then logged no call lines or test values.
-- T12 follow-up (not changed, follows the interface): the hidden `formToken` falls back to `initialToken` for every non-`retry` state. With JS, after an `expired` retry, a following `invalid`/`rate_limited`/`server_error` result restores the old token, so the user gets one more "expired" prompt. Keeping the latest retry token would avoid it.
+- T12 follow-up (fixed): the hidden `formToken` fell back to `initialToken` for every non-`retry` state, so with JS an `invalid`/`rate_limited`/`server_error` result after an `expired` retry restored the expired token. `BookingForm` now keeps the latest retry token (see Booking UI interface).
 - T12 files beyond the task list: `booking-fields.tsx` (form controls, keeps files < 300 lines; no directive), `actions.test.ts`, `thanh-cong/page.test.tsx`.
 
 ## Test plan
@@ -407,7 +407,8 @@ U = unit, J = jsdom, DB = integration, M = manual. "+" = added by test-designer;
 - + U `actions.pipeline` (real action, pipeline, repository; fake DB client): row + event in one tx, no-query redirect, honeypot, shared limiters, hops 0/1.
 - AC honeypot / too fast / 4th request: U `submit` order and limits; + 8 parallel submits save 3; IP/global block and invalid/expired keep quota.
 - + J `booking-form.journey` (real form + pipeline, JS-on): too_fast/expired/invalid then resend, cleared values stay cleared, alert replacement.
-- + KNOWN BUG, 4 `it.fails`: after `expired`, a later invalid/rate_limited/server_error restores the expired token. Switch to `it` once fixed.
+- + J `booking-form.journey`: after `expired`, a later invalid/rate_limited/server_error keeps the latest retry token (also after a second expiry).
+- + U `booking-form.ssr` (server render after a no-JS post): `retry` holds its token, other results hold the new page token.
 - + J `dat-lich/page`: token issued only after `await connection()`; secret not in HTML; Call + Zalo before the form.
 - AC no PII in logs: U `submit`, `actions`; + `actions.pipeline` every console method with `DrizzleQueryError` params; success/invalid log nothing.
 - + U `next-config`: `logging.serverFunctions: false` stays (dev log would print form values).
