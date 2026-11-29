@@ -6,11 +6,18 @@
 
 ## Configure
 - `POSTGRES_PASSWORD` is required and must be URL-safe. Generate it with `openssl rand -hex 24`.
-- Put it in a `.env` file next to `compose.yaml` (`chmod 600 .env`) or export it in the shell.
-  Every `docker compose` command needs it. Never commit it.
+- `FORM_TOKEN_SECRET` is required (min 32 chars, secret). Generate it with `openssl rand -hex 32`.
+  Rotating it only makes already-open booking forms ask the visitor to press "Gửi lại".
+- Put both in a `.env` file next to `compose.yaml` (`chmod 600 .env`) or export them in the shell.
+  Every production `docker compose` command needs them. Never commit them.
 - `APP_PORT` is optional (default `3000`).
+- `TRUSTED_PROXY_HOPS` is optional (0-5, default `0`). Keep `0` until a reverse proxy appends
+  `X-Forwarded-For`; then use `1`, or `2` if Cloudflare is also in front. The proxy must pass the
+  original `Host` header, or Server Actions are rejected.
 - Postgres applies the password only when the `pgdata` volume is first created. Changing the
   variable later does not change the database password.
+- Local dev: add the `FORM_TOKEN_SECRET` and `# TRUSTED_PROXY_HOPS=0` lines from `env.example`
+  to an existing `.env`.
 
 ## Start or update
     docker compose up -d --build
@@ -22,6 +29,13 @@
 - Order: `db` becomes healthy, `migrate` applies the files in `drizzle/`, then `app` starts.
 - If `migrate` fails, the new `app` does not start. Check `docker compose logs migrate`.
 - Status: `docker compose ps -a` (`migrate` should show `Exited (0)`).
+
+## Checking repair requests (until admin ships)
+    # dev
+    docker compose -f compose.dev.yaml exec db psql -U app -d app_dev -c "select created_at, customer_name, phone, service_category, urgency, status from repair_requests order by created_at desc limit 20;"
+    # production
+    docker compose exec db psql -U app -d app -c "select created_at, customer_name, phone, service_category, urgency, status from repair_requests order by created_at desc limit 20;"
+- **Warning:** the output is personal data. Do not paste it into chats, tickets or logs.
 
 ## Logs
     docker compose logs -f app

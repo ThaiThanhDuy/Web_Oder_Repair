@@ -9,6 +9,12 @@ export const serverEnvSchema = z.object({
     .string()
     .min(1)
     .refine((v) => /^postgres(ql)?:\/\//.test(v), "must be a postgres:// URL"),
+  FORM_TOKEN_SECRET: z.string().min(32),
+  // An empty string means "unset"; without this it would only be 0 by coercion.
+  TRUSTED_PROXY_HOPS: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce.number().int().min(0).max(5).default(0),
+  ),
 });
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 

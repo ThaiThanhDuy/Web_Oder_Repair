@@ -20,6 +20,9 @@ export default defineConfig({
       DATABASE_URL:
         process.env.DATABASE_URL ??
         "postgres://app:app_dev_password@localhost:5433/app_dev",
+      FORM_TOKEN_SECRET:
+        process.env.FORM_TOKEN_SECRET ??
+        "integration-test-form-token-secret-000000",
     },
   },
 });

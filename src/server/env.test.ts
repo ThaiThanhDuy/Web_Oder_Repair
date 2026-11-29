@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseServerEnv } from "./env";
 
 const VALID_URL = "postgres://app:secretpw@localhost:5433/app_dev";
+const VALID_SECRET = "test-form-token-secret-0123456789abcdef";
+const VALID_ENV = {
+  DATABASE_URL: VALID_URL,
+  FORM_TOKEN_SECRET: VALID_SECRET,
+};
 
 function errorMessageFor(source: Record<string, string | undefined>): string {
   try {
@@ -14,28 +19,33 @@ function errorMessageFor(source: Record<string, string | undefined>): string {
 
 describe("parseServerEnv", () => {
   it("parses valid input", () => {
-    expect(
-      parseServerEnv({ NODE_ENV: "production", DATABASE_URL: VALID_URL }),
-    ).toEqual({ NODE_ENV: "production", DATABASE_URL: VALID_URL });
+    expect(parseServerEnv({ ...VALID_ENV, NODE_ENV: "production" })).toEqual({
+      ...VALID_ENV,
+      NODE_ENV: "production",
+      TRUSTED_PROXY_HOPS: 0,
+    });
   });
 
   it("accepts the postgresql:// scheme and defaults NODE_ENV", () => {
     const url = "postgresql://app@localhost/app_dev";
 
-    expect(parseServerEnv({ DATABASE_URL: url })).toEqual({
+    expect(parseServerEnv({ ...VALID_ENV, DATABASE_URL: url })).toEqual({
       NODE_ENV: "development",
       DATABASE_URL: url,
+      FORM_TOKEN_SECRET: VALID_SECRET,
+      TRUSTED_PROXY_HOPS: 0,
     });
   });
 
   it.each([undefined, ""])("rejects DATABASE_URL = %j", (value) => {
-    expect(errorMessageFor({ DATABASE_URL: value })).toBe(
+    expect(errorMessageFor({ ...VALID_ENV, DATABASE_URL: value })).toBe(
       "Invalid environment variables: DATABASE_URL",
     );
   });
 
   it("rejects a non-postgres URL without echoing the value", () => {
     const message = errorMessageFor({
+      ...VALID_ENV,
       DATABASE_URL: "mysql://app:secretpw@localhost/app",
     });
 
@@ -48,12 +58,55 @@ describe("parseServerEnv", () => {
     const message = errorMessageFor({
       NODE_ENV: "secretpw-env",
       DATABASE_URL: "secretpw",
+      FORM_TOKEN_SECRET: "secretpw-short",
+      TRUSTED_PROXY_HOPS: "secretpw-hops",
     });
 
     expect(message).toBe(
-      "Invalid environment variables: NODE_ENV, DATABASE_URL",
+      "Invalid environment variables: NODE_ENV, DATABASE_URL, FORM_TOKEN_SECRET, TRUSTED_PROXY_HOPS",
     );
   });
+
+  it.each([undefined, "", "shortsecret", "x".repeat(31)])(
+    "rejects FORM_TOKEN_SECRET = %j by name only",
+    (value) => {
+      // Exact match: nothing but the name, so the value cannot be in it.
+      expect(errorMessageFor({ ...VALID_ENV, FORM_TOKEN_SECRET: value })).toBe(
+        "Invalid environment variables: FORM_TOKEN_SECRET",
+      );
+    },
+  );
+
+  it("accepts a FORM_TOKEN_SECRET of exactly 32 characters", () => {
+    const secret = "x".repeat(32);
+
+    expect(
+      parseServerEnv({ ...VALID_ENV, FORM_TOKEN_SECRET: secret })
+        .FORM_TOKEN_SECRET,
+    ).toBe(secret);
+  });
+
+  it.each([
+    [undefined, 0],
+    ["", 0],
+    ["0", 0],
+    ["1", 1],
+    ["5", 5],
+  ])("parses TRUSTED_PROXY_HOPS = %j as %i", (value, expected) => {
+    expect(
+      parseServerEnv({ ...VALID_ENV, TRUSTED_PROXY_HOPS: value })
+        .TRUSTED_PROXY_HOPS,
+    ).toBe(expected);
+  });
+
+  it.each(["9", "6", "-1", "1.5", "one"])(
+    "rejects TRUSTED_PROXY_HOPS = %j",
+    (value) => {
+      expect(errorMessageFor({ ...VALID_ENV, TRUSTED_PROXY_HOPS: value })).toBe(
+        "Invalid environment variables: TRUSTED_PROXY_HOPS",
+      );
+    },
+  );
 });
 
 describe("getServerEnv", () => {
@@ -66,6 +119,8 @@ describe("getServerEnv", () => {
     vi.resetModules();
     const { getServerEnv } = await import("./env");
     vi.stubEnv("DATABASE_URL", VALID_URL);
+    vi.stubEnv("FORM_TOKEN_SECRET", VALID_SECRET);
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "");
     const first = getServerEnv();
 
     vi.stubEnv("DATABASE_URL", "postgres://other@localhost/other");
