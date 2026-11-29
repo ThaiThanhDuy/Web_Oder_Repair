@@ -17,3 +17,11 @@
 2026-11-29 — Anti-spam direction: honeypot + min fill time + IP/phone rate limit; no CAPTCHA unless spam appears — urgent callers must not face friction — docs/specs/000-foundation.md
 2026-11-29 — PII (name/phone/address) only in Postgres, never in logs/URLs/analytics, admin-only, retention purge later; no field-level encryption in v1 — proportionate protection for a single-admin system — docs/specs/000-foundation.md
 2026-11-29 — Pin TypeScript ~6.0 and ESLint ^9 — lint plugins do not yet accept TS 7 / ESLint 10 peers — specs/000-foundation.md
+2026-11-29 — Roadmap 001 + 002 merged into one feature `site-content` — user wants UI, animation and backend together — docs/specs/site-content.md
+2026-11-29 — Animation is CSS-only (reduced-motion gated, scroll-driven reveal via @supports) + one tiny CountUp island; no animation/icon library; only 3 "use client" files — Motion would add 15–35 KB gz per page; content and hotline must work without JS — docs/specs/site-content.md
+2026-11-29 — Vietnamese URL slugs (/sua-dien, /sua-nuoc, /bang-gia, /dat-lich, /chinh-sach-bao-mat) — SEO for Vietnamese queries — docs/specs/site-content.md
+2026-11-29 — Sample-data policy: `siteConfig.isSample` drives a visible banner and suppresses JSON-LD; no testimonials/ratings/counts; JSON-LD never carries prices/ratings — no misleading claims or structured data — docs/specs/site-content.md
+2026-11-29 — Booking = useActionState Server Action → logic in src/server/booking → redirect to static success page; Zod only server-side — works without JS, no PII in URLs, no Zod in client bundle — docs/specs/site-content.md
+2026-11-29 — Min fill time via HMAC-signed timestamp token, secret `FORM_TOKEN_SECRET` (required env); token failures ask the user to resubmit, honeypot fakes success — stateless, no friction for real users — docs/specs/site-content.md
+2026-11-29 — Client IP only from X-Forwarded-For with `TRUSTED_PROXY_HOPS` ≥ 1 (default 0 = unknown → per-IP limit skipped; phone + global limits remain); IPs never stored — App Router exposes no socket address; spoofable headers must not be trusted by default — docs/specs/site-content.md
+2026-11-29 — Every spam/limit/error state shows Call + Zalo and keeps the user's input — urgent callers must never lose the hotline — docs/specs/site-content.md
