@@ -396,3 +396,19 @@ Page, form, action, success per Design + interfaces; urgent hotline box above th
 - T12 (PII in dev logs): `next dev` logs Server Function arguments by default, and `submitBooking`'s `prev` echoes the user's values (Next's formatter printed name and address for a sample state). Set `logging.serverFunctions: false` in `next.config.ts`; a dev run with two submits then logged no call lines or test values.
 - T12 follow-up (not changed, follows the interface): the hidden `formToken` falls back to `initialToken` for every non-`retry` state. With JS, after an `expired` retry, a following `invalid`/`rate_limited`/`server_error` result restores the old token, so the user gets one more "expired" prompt. Keeping the latest retry token would avoid it.
 - T12 files beyond the task list: `booking-fields.tsx` (form controls, keeps files < 300 lines; no directive), `actions.test.ts`, `thanh-cong/page.test.tsx`.
+
+## Test plan
+U = unit, J = jsdom, DB = integration, M = manual. "+" = added by test-designer; the rest already existed.
+- AC deps / lint, build / `"use client"` files / compose fails without secret: static checks (verifier, review), no new tests.
+- AC DB migrate + tables: DB `repository.integration`, `client.integration`.
+- AC animation, server HTML, sample labels, no JSON-LD: U/J `shell`, `page`, `pages`, `count-up`, `seo`, `jsonld`; CSS gating by review, curl M.
+- AC booking valid/invalid: U `submit`; + `submit.edge` exact min/max lengths (Vietnamese, trimmed), 20-char phone, below-min.
+- + U `phone.edge`: pasted Unicode spaces, full-width digits, two numbers, `0084`, very long input, idempotence.
+- + U `actions.pipeline` (real action, pipeline, repository; fake DB client): row + event in one tx, no-query redirect, honeypot, shared limiters, hops 0/1.
+- AC honeypot / too fast / 4th request: U `submit` order and limits; + 8 parallel submits save 3; IP/global block and invalid/expired keep quota.
+- + J `booking-form.journey` (real form + pipeline, JS-on): too_fast/expired/invalid then resend, cleared values stay cleared, alert replacement.
+- + KNOWN BUG, 4 `it.fails`: after `expired`, a later invalid/rate_limited/server_error restores the expired token. Switch to `it` once fixed.
+- + J `dat-lich/page`: token issued only after `await connection()`; secret not in HTML; Call + Zalo before the form.
+- AC no PII in logs: U `submit`, `actions`; + `actions.pipeline` every console method with `DrizzleQueryError` params; success/invalid log nothing.
+- + U `next-config`: `logging.serverFunctions: false` stays (dev log would print form values).
+- AC env vars: U `env`. AC DEPLOY.md psql, Lighthouse, no-JS: M (T12 Notes; Lighthouse not run).
