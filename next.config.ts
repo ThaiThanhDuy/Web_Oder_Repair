@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Stops `next dev` from generating AGENTS.md when it detects an AI agent.
   agentRules: false,
+  // `next dev` prints Server Function arguments by default; the booking form's
+  // previous state echoes the customer's name and address.
+  logging: { serverFunctions: false },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
