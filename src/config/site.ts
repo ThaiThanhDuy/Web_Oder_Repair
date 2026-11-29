@@ -9,6 +9,9 @@ export const siteConfig = {
   phoneDisplay: "0900 000 000", // PLACEHOLDER
   phoneE164: "+84900000000", // PLACEHOLDER
   zaloPhone: "0900000000", // PLACEHOLDER
+  isSample: true as boolean, // PLACEHOLDER flag: true until real info is filled in
+  serviceArea: "Hà Nội và vùng lân cận", // PLACEHOLDER
+  hours: "24/7",
 } as const;
 
 export type SiteConfig = typeof siteConfig;
