@@ -7,8 +7,8 @@
 Website for a 24/7 residential electrical & plumbing repair service (Vietnamese UI, mobile-first, SEO).
 Single Next.js (App Router, TypeScript, Tailwind) app: public content pages, one-tap call/Zalo,
 repair request form, and a single-admin area to view requests and update status. PostgreSQL via
-Drizzle ORM. Deployed on a VPS with Docker Compose (app + one-shot migrate + Postgres).
-Status: foundation done; public site + booking planned in docs/specs/site-content.md; admin later.
+Drizzle ORM. Deployed on a VPS with Docker Compose (Caddy + app + one-shot migrate + daily purge + Postgres).
+Status: foundation, public site + booking done; launch safety (proxy, retention) in docs/specs/launch-safety.md; admin later.
 
 ## Module map
 | Area | Path | Purpose | Depends on |
@@ -21,26 +21,32 @@ Status: foundation done; public site + booking planned in docs/specs/site-conten
 | UI components | `src/components/` | Shell (header, footer, sticky call bar), sections, CountUp + BookingForm (only client islands), JSON-LD | config, content, lib |
 | Lib | `src/lib/` | Pure isomorphic helpers: contact links, VND format, VN phone, booking types/limits | — |
 | Server env | `src/server/env.ts` | Lazy Zod-validated server env (`DATABASE_URL`, `FORM_TOKEN_SECRET`, `TRUSTED_PROXY_HOPS`) | zod |
-| Anti-spam | `src/server/{form-token,rate-limit,client-ip}.ts` | HMAC fill-time token, in-memory limiter, trusted-proxy IP | env |
+| Anti-spam | `src/server/{form-token,rate-limit,client-ip}.ts` | HMAC fill-time token, in-memory limiter, trusted-proxy IP, IPv6 /64 limiter key | env |
 | Booking | `src/server/booking/` | Zod schema, submit pipeline, repository | db, anti-spam, lib |
 | DB | `src/server/db/` | Drizzle schema (`repair_requests`, `request_status_events`) + lazy pg pool | env, drizzle-orm, pg |
-| Migrations | `drizzle/`, `scripts/migrate.mjs` | Generated SQL + programmatic migrator | drizzle-orm, pg |
+| Migrations | `drizzle/`, `scripts/migrate.mjs` | Generated SQL (+ custom `updated_at` trigger) + programmatic migrator | drizzle-orm, pg |
+| Retention purge | `scripts/purge.mjs`, `scripts/purge-core.mjs` | Hard-deletes requests 24 months after last update; dry run; counts-only logs | pg |
 | Tests setup | `src/test/` | Vitest setup, `server-only` stub | — |
-| Ops | `Dockerfile`, `compose.yaml`, `compose.dev.yaml` | Prod stack, dev DB | — |
+| Ops | `Dockerfile`, `compose.yaml`, `Caddyfile`, `compose.dev.yaml`, `compose.smoke.yaml` + `scripts/smoke-proxy.sh` | Prod stack (Caddy TLS entry), dev DB, local proxy smoke test | — |
+| Ops docs | `docs/DEPLOY.md`, `docs/DATA-REQUESTS.md` | Deploy/backup/logs; data subject access/correction/deletion runbook | — |
 
 ## Core flows
 - Visitor: GET page → static route in `src/app/` → content from `src/content/` → call (`tel:`) / Zalo (`zalo.me`) links from `src/config/site.ts`; sticky call bar in root layout (outside animated template).
 - Repair request: `/dat-lich` (dynamic, issues signed form token) → `BookingForm` (useActionState, works without JS) → `submitBooking` → honeypot → token age → Zod → rate limits (IP if trusted proxy, phone, global) → transaction insert `repair_requests` + `request_status_events` → redirect `/dat-lich/thanh-cong`. Non-success states keep input and show Call + Zalo.
-- Admin (planned 003): `/admin` login → session check in every admin handler → list/detail → status update writes `repair_requests.status` + `request_status_events`. Until then: `psql` query in `docs/DEPLOY.md`.
-- Deploy: `docker compose up -d --build` → `db` healthy → `migrate` applies `drizzle/` → `app` (standalone) starts → healthcheck `/api/health`.
+- Admin (planned 003): `/admin` login → session check in every admin handler → list/detail → status update writes `repair_requests.status` + `request_status_events`. Until then: `psql` query in `docs/DEPLOY.md`, data requests per `docs/DATA-REQUESTS.md`.
+- Deploy: `docker compose up -d --build` → `db` healthy → `migrate` applies `drizzle/` → `app` (standalone, no published port) + `purge` start → `app` healthy (`/api/health`) → `caddy` serves `https://$SITE_DOMAIN` → `app:3000`.
+- Client IP: visitor → Caddy (replaces any client XFF with the TCP peer) → app reads XFF with `TRUSTED_PROXY_HOPS=1` (fixed in compose) → limiter key (IPv6 /64).
+- Retention: `purge --repeat` at start + every 24 h → one transaction: lock rows with `updated_at < now() - 24 months` → delete (events cascade) → log counts. `updated_at` is set by a DB trigger on every real UPDATE.
 
 ## External integrations
-- PostgreSQL 18 (Docker). Env: `DATABASE_URL` (app/migrator), `POSTGRES_PASSWORD`, `APP_PORT` (compose), `FORM_TOKEN_SECRET` (app, required), `TRUSTED_PROXY_HOPS` (app, default 0).
+- PostgreSQL 18 (Docker). Env: `DATABASE_URL` (app/migrator/purge), `POSTGRES_PASSWORD`, `SITE_DOMAIN` (compose → Caddy, required), `FORM_TOKEN_SECRET` (app, required), `TRUSTED_PROXY_HOPS` (app, default 0; compose fixes 1).
+- Caddy 2 (Docker) with automatic HTTPS (Let's Encrypt); state in volumes `caddy_data`, `caddy_config`.
 - Planned: `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` (003); optional notification channel (004).
 - Env template: `env.example` (committed). Real values only in `.env` / VPS env.
 
 ## Known risks / tech debt
-- PII (name/phone/address) in DB: must never reach logs/URLs; retention purge and encrypted backups planned (005).
-- No CSP yet; no TLS in-repo (reverse proxy is a later ops task). Proxy must preserve `Host` (Server Action origin check) and set `TRUSTED_PROXY_HOPS`.
-- In-memory rate limiting only valid for a single app instance; resets on restart.
+- PII (name/phone/address) in DB: must never reach logs/URLs; purged 24 months after last update; backups are manual and not purged.
+- No CSP/HSTS yet. Caddy must keep passing `Host` (Server Action origin check); never add `trusted_proxies` or raise the hop count without a matching proxy chain.
+- In-memory rate limiting only valid for a single app instance; resets on restart. CGNAT users share a per-IP quota; ≥ 10 IPs can still drain the global cap.
+- No AAAA record unless Docker IPv6 is configured (userland proxy would hide IPv6 client addresses).
 - All business info, prices and policy text are SAMPLE until the owner replaces them (`siteConfig.isSample`).

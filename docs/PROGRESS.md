@@ -1,10 +1,10 @@
 # Progress
 
 ## Current feature
-<!-- spec path -->
+docs/specs/launch-safety.md
 
 ## Tasks
-<!-- T1 ✅ · T2 🔄 · T3 ⏳ -->
+T1 🔄 · T2 ⏳ · T3 ⏳ · T4 ⏳ · T5 ⏳ · T6 ⏳
 
 ## Blockers
 Before launch (see specs/site-content.md "Final review"): SC-01, SC-02, real business info, legal review of the privacy text.
