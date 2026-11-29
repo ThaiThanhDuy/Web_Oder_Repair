@@ -87,8 +87,8 @@
     outline-offset: 2px;
   }
 
-  /* Dark backgrounds */
-  :where(.on-dark, .bg-brand-deep) :where(h1, h2, h3) {
+  /* Dark backgrounds. :is() keeps element specificity, so this beats h1-h3. */
+  :where(.on-dark, .bg-brand-deep) :is(h1, h2, h3) {
     color: inherit;
   }
 
