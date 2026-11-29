@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { ServiceCategory, Urgency } from "@/lib/booking";
-import { createFormToken } from "@/server/form-token";
+import { createFormToken, FORM_MIN_AGE_MS } from "@/server/form-token";
 import { createRateLimiter } from "@/server/rate-limit";
 import type { BookingInput } from "./schema";
 import {
@@ -79,36 +79,61 @@ afterEach(() => {
 
 describe("anti-spam before validation", () => {
   it("fakes success for a filled honeypot, even with a bad token", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const deps = makeDeps();
     const fd = form({ website: "http://spam.test", formToken: "junk" });
     await expect(submit(deps, fd)).resolves.toEqual({ ok: true, saved: false });
     expectUntouched(deps);
+    // The exact argument list: nothing submitted is passed.
+    expect(warn.mock.calls).toEqual([["booking: honeypot"]]);
   });
 
+  // Replacement issue time: kept when too fast, backdated by the minimum age
+  // only for a genuine expired token, and now for any unverified one.
+  const tooFast = createFormToken(NOW - 1_000, SECRET);
+  const expired = createFormToken(NOW - 2 * HOUR_MS - 1, SECRET);
+  const resendable = createFormToken(NOW - FORM_MIN_AGE_MS, SECRET);
+  const datedNow = createFormToken(NOW, SECRET);
+
   it.each([
-    ["too_fast", "too_fast", createFormToken(NOW - 1_000, SECRET)],
-    ["expired", "expired", createFormToken(NOW - 2 * HOUR_MS - 1, SECRET)],
-    ["tampered", "expired", `${createFormToken(NOW - 10_000, SECRET)}x`],
-    ["empty", "expired", ""],
-    ["missing", "expired", null],
-  ])("asks to resend on a %s token", async (_case, reason, formToken) => {
-    const deps = makeDeps();
-    // Invalid fields too: the token is checked before validation.
-    const fd = form({ phone: "abc" });
-    if (formToken === null) fd.delete("formToken");
-    else fd.set("formToken", formToken);
-    const result = await submit(deps, fd);
-    expect(result).toEqual({
-      ok: false,
-      state: {
-        status: "retry",
-        reason,
-        formToken: createFormToken(NOW, SECRET),
-        values: { ...ECHOED, phone: "abc" },
-      },
-    });
-    expectUntouched(deps);
-  });
+    ["too_fast", "too_fast", tooFast, tooFast],
+    ["expired", "expired", expired, resendable],
+    ["tampered", "expired", `${expired}x`, datedNow],
+    [
+      "foreign expired",
+      "expired",
+      createFormToken(NOW - 3 * HOUR_MS, `${SECRET}-other`),
+      datedNow,
+    ],
+    [
+      "future-dated",
+      "expired",
+      createFormToken(NOW + 60_001, SECRET),
+      datedNow,
+    ],
+    ["empty", "expired", "", datedNow],
+    ["missing", "expired", null, datedNow],
+  ])(
+    "asks to resend on a %s token",
+    async (_case, reason, formToken, replacement) => {
+      const deps = makeDeps();
+      // Invalid fields too: the token is checked before validation.
+      const fd = form({ phone: "abc" });
+      if (formToken === null) fd.delete("formToken");
+      else fd.set("formToken", formToken);
+      const result = await submit(deps, fd);
+      expect(result).toEqual({
+        ok: false,
+        state: {
+          status: "retry",
+          reason,
+          formToken: replacement,
+          values: { ...ECHOED, phone: "abc" },
+        },
+      });
+      expectUntouched(deps);
+    },
+  );
 });
 
 describe("validation", () => {

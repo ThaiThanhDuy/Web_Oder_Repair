@@ -7,7 +7,7 @@
 <!-- T1 ✅ · T2 🔄 · T3 ⏳ -->
 
 ## Blockers
-Before launch (see specs/site-content.md "Final review"): SC-01, SC-02, SC-04, real business info, legal review of the privacy text.
+Before launch (see specs/site-content.md "Final review"): SC-01, SC-02, real business info, legal review of the privacy text.
 
 ## Done features
 <!-- YYYY-MM-DD — feature — spec path -->

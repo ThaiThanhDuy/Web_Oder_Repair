@@ -187,8 +187,8 @@ describe("Not found page", () => {
 
 describe("Error boundary", () => {
   it("offers retry, call and Zalo", () => {
-    const reset = vi.fn();
-    render(<ErrorPage reset={reset} />);
+    const retry = vi.fn();
+    render(<ErrorPage retry={retry} />);
 
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "Đã có lỗi xảy ra",
@@ -202,6 +202,6 @@ describe("Error boundary", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
-    expect(reset).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 });

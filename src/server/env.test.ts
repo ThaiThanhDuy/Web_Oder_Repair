@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseServerEnv } from "./env";
 
@@ -16,6 +17,24 @@ function errorMessageFor(source: Record<string, string | undefined>): string {
   }
   throw new Error("expected parseServerEnv to throw");
 }
+
+/** Read from the committed files, so that changing a sample value fails here. */
+function committedSecret(file: string, pattern: RegExp): string {
+  const secret = pattern.exec(readFileSync(file, "utf8"))?.[1];
+  if (!secret) throw new Error(`no sample FORM_TOKEN_SECRET in ${file}`);
+  return secret;
+}
+
+const SAMPLE_SECRETS = [
+  ["env.example", committedSecret("env.example", /^FORM_TOKEN_SECRET=(\S+)$/m)],
+  [
+    "vitest.integration.config.mts",
+    committedSecret(
+      "vitest.integration.config.mts",
+      /process\.env\.FORM_TOKEN_SECRET \?\?\s*"([^"]+)"/,
+    ),
+  ],
+] as const;
 
 describe("parseServerEnv", () => {
   it("parses valid input", () => {
@@ -85,6 +104,50 @@ describe("parseServerEnv", () => {
         .FORM_TOKEN_SECRET,
     ).toBe(secret);
   });
+
+  it.each(SAMPLE_SECRETS)(
+    "rejects the sample secret from %s in production, by name only",
+    (_file, secret) => {
+      const message = errorMessageFor({
+        ...VALID_ENV,
+        NODE_ENV: "production",
+        FORM_TOKEN_SECRET: secret,
+      });
+
+      expect(message).toBe("Invalid environment variables: FORM_TOKEN_SECRET");
+    },
+  );
+
+  it("lists a sample secret along with other invalid variables", () => {
+    const message = errorMessageFor({
+      NODE_ENV: "production",
+      DATABASE_URL: "",
+      FORM_TOKEN_SECRET: SAMPLE_SECRETS[0][1],
+    });
+
+    expect(message).toBe(
+      "Invalid environment variables: DATABASE_URL, FORM_TOKEN_SECRET",
+    );
+  });
+
+  it.each(
+    SAMPLE_SECRETS.flatMap(([file, secret]) =>
+      [undefined, "development", "test"].map(
+        (nodeEnv) => [file, nodeEnv, secret] as const,
+      ),
+    ),
+  )(
+    "accepts the sample secret from %s with NODE_ENV = %j",
+    (_file, nodeEnv, secret) => {
+      expect(
+        parseServerEnv({
+          ...VALID_ENV,
+          NODE_ENV: nodeEnv,
+          FORM_TOKEN_SECRET: secret,
+        }).FORM_TOKEN_SECRET,
+      ).toBe(secret);
+    },
+  );
 
   it.each([
     [undefined, 0],

@@ -1,6 +1,10 @@
 import "server-only";
 import type { BookingField, BookingFormState } from "@/lib/booking";
-import { checkFormToken, createFormToken } from "@/server/form-token";
+import {
+  checkFormToken,
+  createFormToken,
+  FORM_MIN_AGE_MS,
+} from "@/server/form-token";
 import { createRateLimiter, type RateLimiter } from "@/server/rate-limit";
 import type { insertRepairRequest } from "./repository";
 import { bookingInputSchema, readBookingForm } from "./schema";
@@ -67,6 +71,24 @@ function logSafeCode(error: unknown): string {
 }
 
 /**
+ * The token for the resend. It takes the token check result, not the UI reason:
+ * the UI also reports "invalid" as "expired", but only a token whose signature
+ * was verified may be backdated or kept.
+ */
+function replacementToken(
+  check: Exclude<ReturnType<typeof checkFormToken>, "ok">,
+  token: string | null,
+  nowMs: number,
+  secret: string,
+): string {
+  // Same issue time, so the minimum wait does not start over.
+  if (check === "too_fast" && token !== null) return token;
+  // A genuine but expired token: the visitor can resend immediately.
+  const issuedAtMs = check === "expired" ? nowMs - FORM_MIN_AGE_MS : nowMs;
+  return createFormToken(issuedAtMs, secret);
+}
+
+/**
  * Anti-spam checks (cheap and personal-data-free first), validation and save.
  * `ok` with `saved: false` is a trapped bot: respond exactly as for success.
  */
@@ -76,7 +98,11 @@ export async function processBookingSubmission(
   deps: SubmitDeps,
 ): Promise<SubmitResult> {
   const { raw: values, formToken, honeypot } = readBookingForm(fd);
-  if (honeypot !== "") return { ok: true, saved: false };
+  if (honeypot !== "") {
+    // A fixed string only: nothing submitted may reach the log.
+    console.warn("booking: honeypot");
+    return { ok: true, saved: false };
+  }
 
   const tokenCheck = checkFormToken(formToken, ctx.nowMs, deps.secret);
   if (tokenCheck !== "ok") {
@@ -85,7 +111,12 @@ export async function processBookingSubmission(
       state: {
         status: "retry",
         reason: tokenCheck === "too_fast" ? "too_fast" : "expired",
-        formToken: createFormToken(ctx.nowMs, deps.secret),
+        formToken: replacementToken(
+          tokenCheck,
+          formToken,
+          ctx.nowMs,
+          deps.secret,
+        ),
         values,
       },
     };

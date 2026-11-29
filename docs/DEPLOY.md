@@ -8,6 +8,7 @@
 - `POSTGRES_PASSWORD` is required and must be URL-safe. Generate it with `openssl rand -hex 24`.
 - `FORM_TOKEN_SECRET` is required (min 32 chars, secret). Generate it with `openssl rand -hex 32`.
   Rotating it only makes already-open booking forms ask the visitor to press "Gửi lại".
+  Production rejects the public sample values committed in this repo (e.g. from `env.example`).
 - Put both in a `.env` file next to `compose.yaml` (`chmod 600 .env`) or export them in the shell.
   Every production `docker compose` command needs them. Never commit them.
 - `APP_PORT` is optional (default `3000`).

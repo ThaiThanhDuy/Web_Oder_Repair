@@ -151,7 +151,7 @@ describe("submitBooking through the real pipeline", () => {
     );
 
     expect(getDb).not.toHaveBeenCalled();
-    expect(logs()).toEqual([]);
+    expect(logs()).toEqual([["booking: honeypot"]]);
   });
 
   it("rate limits the 4th call for a phone across separate calls", async () => {

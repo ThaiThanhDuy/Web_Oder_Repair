@@ -95,7 +95,8 @@ describe("booking journeys", () => {
 
     await expect(page.send(LOADED_AT + 1_000)).resolves.toBe("too_fast");
     expect(screen.getByRole("button", { name: "Gửi lại" })).toBeEnabled();
-    await expect(page.send(LOADED_AT + 5_000)).resolves.toBe("ok");
+    // 3 s after loading the page: the wait did not restart at the first try.
+    await expect(page.send(LOADED_AT + 3_000)).resolves.toBe("ok");
 
     expect(page.deps.insert).toHaveBeenCalledTimes(1);
     expect(page.deps.insert.mock.calls[0]?.[0]).toMatchObject({
@@ -106,12 +107,21 @@ describe("booking journeys", () => {
     });
   });
 
-  it("expired, then resend: saved with the fresh token", async () => {
+  it("expired, then an immediate resend: saved with the fresh token", async () => {
     const page = open();
 
     await expect(page.send(LATE)).resolves.toBe("expired");
-    expect(page.token()).toBe(createFormToken(LATE, SECRET));
-    await expect(page.send(LATE + 5_000)).resolves.toBe("ok");
+    expect(page.token()).toBe(createFormToken(LATE - 3_000, SECRET));
+    await expect(page.send(LATE)).resolves.toBe("ok");
+  });
+
+  it("bad token: the replacement still enforces the minimum wait", async () => {
+    const page = open();
+    page.control('[name="formToken"]').value = "junk";
+
+    await expect(page.send(LOADED_AT + 10_000)).resolves.toBe("expired");
+    await expect(page.send(LOADED_AT + 11_000)).resolves.toBe("too_fast");
+    await expect(page.send(LOADED_AT + 13_000)).resolves.toBe("ok");
   });
 
   it("invalid, fixed and resent: errors clear and it is saved", async () => {
@@ -236,6 +246,8 @@ describe("after an expired token was replaced", () => {
     page.type("phone", "123");
     await page.send(LATE + 3 * HOUR_MS + 10_000);
 
-    expect(page.token()).toBe(createFormToken(LATE + 3 * HOUR_MS, SECRET));
+    expect(page.token()).toBe(
+      createFormToken(LATE + 3 * HOUR_MS - 3_000, SECRET),
+    );
   });
 });
