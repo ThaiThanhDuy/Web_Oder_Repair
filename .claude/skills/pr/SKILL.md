@@ -9,7 +9,7 @@ disable-model-invocation: true
 Options: $ARGUMENTS
 
 1. **Pre-flight** (stop and report on any failure):
-   - Current branch is not BASE (find BASE as in `/feature` step 0).
+   - Current branch is not BASE (read step 0 of `.claude/skills/feature/SKILL.md` for how to find BASE).
    - `git status --short` is empty. If not, ask the user whether to commit the leftovers.
    - `git log BASE..HEAD --oneline` has at least one commit.
    - `gh auth status` works. If `gh` is missing or not logged in, tell the user how to fix it (`gh auth login`) and stop.

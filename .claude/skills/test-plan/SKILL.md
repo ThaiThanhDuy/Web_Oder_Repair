@@ -9,7 +9,7 @@ disable-model-invocation: true
 Target: $ARGUMENTS
 
 1. Resolve the target: if it matches `docs/specs/<slug>.md`, use that spec; otherwise treat it as a code path. If it's a path without a spec, first delegate to `scout` to summarize the area's public behavior and existing tests (≤20 lines).
-2. If on BASE, create a branch `test/<slug>` (rules as in `/feature` step 0). If on a feature branch, stay on it.
+2. If on BASE, create a branch `test/<slug>` (read `.claude/skills/feature/SKILL.md` and follow the rules of its step 0). If on a feature branch, stay on it.
 3. Delegate to `test-designer` with the spec path (or the scout summary + path).
 4. Delegate to `verifier` to run the full suite.
 5. Report to the user (≤6 lines): tests added by level, coverage of acceptance criteria, bugs found (`test name — expected vs actual`).

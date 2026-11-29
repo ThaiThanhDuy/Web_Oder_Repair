@@ -39,7 +39,7 @@
 ## Team (subagents) — how work flows
 - `scout` (Haiku): find code, read docs/logs → returns a short map. Use BEFORE reading many files yourself.
 - `architect` (Opus): writes specs in `docs/specs/`. Only for new features, design changes, or bugs Sonnet failed twice.
-- `implementer` (Sonnet): implements ONE spec task at a time.
+- `implementer` (Sonnet): implements ONE spec task or ONE scoped bug fix at a time.
 - `verifier` (Haiku): runs lint/type-check/test/build, reports failures only.
 - `reviewer` (Opus): reviews the diff against the spec before merge. Skip for trivial changes.
 - `test-designer` (Sonnet): test plan + integration/e2e/edge-case tests for non-trivial features. Writes tests only.

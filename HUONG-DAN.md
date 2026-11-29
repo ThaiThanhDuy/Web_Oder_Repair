@@ -116,9 +116,9 @@ docs/
 |---|---|---|---|---|
 | **Phiên chính** | Sonnet | Edit automatically | đầy đủ | Điều phối, không tự đọc code |
 | **scout** | Haiku | Plan | chỉ đọc | Tìm file, symbol, cấu hình. Trả về danh sách `file:dòng` |
-| **architect** | Opus | Edit automatically | chỉ ghi vào `docs/` | Viết spec, ghi quyết định, chẩn đoán bug khó |
-| **implementer** | Sonnet | Edit automatically | đọc, sửa, chạy lệnh | Code **một task** mỗi lần, kèm test |
-| **verifier** | Haiku | theo phiên | đọc, chạy lệnh, **không sửa** | Chạy lint, type-check, test, build. Chỉ báo lỗi |
+| **architect** | Opus | Edit automatically | chỉ ghi vào `docs/` (và `CLAUDE.md` khi chạy `/onboard`, `/sync-docs`) | Viết spec, ghi quyết định, chẩn đoán bug khó |
+| **implementer** | Sonnet | Edit automatically | đọc, sửa, chạy lệnh | Mỗi lần **một task** hoặc **một bug**, kèm test. Có 3 chế độ: task, reproduce, fix |
+| **verifier** | Haiku | theo phiên | đọc, chạy lệnh, **không sửa** | Chạy lint, type-check, test, build. Chỉ báo lỗi. Không chạy được kiểm tra nào thì báo `blocked` |
 | **test-designer** | Sonnet | Edit automatically | chỉ ghi file test | Viết test plan, bổ sung test e2e, tích hợp, trường hợp biên |
 | **reviewer** | Opus | Plan | chỉ đọc + git | Review `git diff BASE...HEAD` so với spec |
 | **security-auditor** | Opus | theo phiên | đọc, chạy công cụ audit, chỉ ghi `docs/security/` | Threat model, dependency, secrets, code, cấu hình |
@@ -147,8 +147,8 @@ docs/
 1. Hỏi bạn tối đa 4 câu: nền tảng, ngôn ngữ/framework, database, nơi deploy.
 2. Architect (Opus) viết `docs/specs/000-foundation.md`: stack, cấu trúc thư mục, công cụ test/lint, các task dựng nền.
 3. **Dừng lại chờ bạn duyệt.**
-4. Implementer và verifier dựng khung từng task.
-5. Điền các mục *Stack*, *Commands*, *Structure* trong `CLAUDE.md`.
+4. Implementer và verifier dựng khung từng task. Task đầu tiên dựng công cụ test/lint và `.gitignore`; xong task này thì điền ngay *Commands* vào `CLAUDE.md`, trước khi chạy verifier.
+5. Điền các mục *Stack*, *Structure* trong `CLAUDE.md`.
 6. `git init` và commit đầu tiên `chore: project foundation`.
 
 **Sau đó:** thêm lệnh test/lint vào `allow` ([2.4](#24-sau-khi-cài-thêm-lệnh-của-dự-án-vào-danh-sách-cho-phép)), rồi dùng `/feature`.
@@ -166,7 +166,7 @@ docs/
 ```
 **Các bước:**
 1. Phiên chính đọc README, manifest và CI, chia repo thành khoảng 8 khu vực.
-2. **Mỗi khu vực một scout (Haiku), chạy song song**, ghi báo cáo vào `docs/onboarding/<khu-vực>.md`.
+2. **Mỗi khu vực một scout (Haiku), chạy song song**. Scout chỉ đọc và trả báo cáo về; phiên chính ghi vào `docs/onboarding/<khu-vực>.md`.
 3. Verifier tìm và **chạy thử** các lệnh test, lint, build thật.
 4. Architect (Opus) tổng hợp thành `ARCHITECTURE.md`, `DECISIONS.md` (đánh dấu "(inferred)") và `CLAUDE.md` cho từng module.
 5. Điền `CLAUDE.md` gốc, chỉ ghi những lệnh đã chạy được.
@@ -312,11 +312,13 @@ docs/
 /audit                 ← toàn repo (TỐN, chạy khi cần)
 ```
 **Các bước:**
+
+0. Tạo nhánh `docs/security-audit-<ngày>` trước khi ghi file (đang ở nhánh khác thì Claude hỏi bạn).
 1. Repo lớn và không giới hạn phạm vi: chia tối đa 4 khu vực, mỗi khu vực một security-auditor chạy song song.
 2. Mỗi auditor ghi `docs/security/audit-<ngày>[-khu-vực].md`: tóm tắt, bảng findings (ID, mức độ, file:dòng, vấn đề, tác động, cách sửa), những gì chưa kiểm tra.
 3. Tóm tắt ≤15 dòng gửi bạn, liệt kê mọi lỗi critical và high.
-4. Hỏi bạn sửa lỗi nào (mặc định là tất cả critical và high), rồi chuyển mỗi lỗi thành một `/fix`.
-5. Commit báo cáo trên nhánh `docs/security-audit-<ngày>`.
+4. Commit báo cáo (trước khi sửa lỗi, để không còn thay đổi chưa commit).
+5. Hỏi bạn sửa lỗi nào (mặc định là tất cả critical và high), rồi chuyển mỗi lỗi thành một `/fix`.
 
 **Phân biệt với `/security-review` (lệnh có sẵn):**
 
@@ -336,11 +338,13 @@ docs/
 
 **Cú pháp:** `/sync-docs [phạm vi]`
 **Các bước:**
+
+0. Tạo nhánh `docs/sync-<ngày>` trước khi sửa file.
 1. Mỗi khu vực một scout, chạy song song, chỉ báo những chỗ **lệch** giữa tài liệu và code.
 2. Verifier chạy thử mọi lệnh trong `CLAUDE.md`.
 3. Tóm tắt ≤15 dòng, hỏi bạn sửa chỗ nào.
 4. Architect cập nhật tài liệu. `DECISIONS.md` chỉ được **thêm**, không xoá lịch sử; quyết định cũ bị thay thế thì đánh dấu là đã thay thế.
-5. Commit trên nhánh `docs/sync-<ngày>`. **Không đụng vào code.**
+5. Commit trên nhánh đó. **Không đụng vào code.**
 
 > Tài liệu sai còn tệ hơn không có tài liệu, vì agent sẽ tin vào nó.
 
@@ -581,7 +585,7 @@ Lưu ý: khi chạy ở **Auto**, `permissionMode` trong file agent bị bỏ qu
 | Gõ `/feature` mà không có | Chưa chép `.claude/skills/`, hoặc mở `claude` sai thư mục | Mở `claude` ở gốc repo, gõ `/skills` để kiểm tra |
 | Agent không được gọi, phiên chính tự làm | `description` của agent không khớp | Nói rõ: *"dùng scout để…"*. Kiểm tra file trong `.claude/agents/` |
 | Bị hỏi xác nhận liên tục | Lệnh test/lint chưa có trong `allow` | Thêm vào `allow` ([2.4](#24-sau-khi-cài-thêm-lệnh-của-dự-án-vào-danh-sách-cho-phép)) |
-| Verifier báo "TBD", không chạy gì | `CLAUDE.md` chưa điền mục *Commands* | Điền tay, hoặc chạy `/onboard` / `/kickoff` |
+| Verifier báo `blocked`, không có kiểm tra nào | `CLAUDE.md` chưa điền mục *Commands* | Điền tay, hoặc chạy `/onboard` / `/kickoff` |
 | Verifier báo lỗi không liên quan | Test của dự án vốn đã fail sẵn | Sửa trước bằng `/fix`, hoặc ghi chú vào `CLAUDE.md` các test đã biết là fail |
 | `git pull --ff-only` thất bại | Nhánh gốc ở local lệch với remote | Tự xử lý git (merge hoặc rebase), rồi chạy lại |
 | `/pr` báo lỗi `gh` | Chưa cài hoặc chưa đăng nhập GitHub CLI | `gh auth login` |

@@ -23,7 +23,7 @@ Write `docs/specs/<feature-slug>.md` using `docs/specs/_TEMPLATE.md`:
 - Explicit OUT OF SCOPE list.
 
 Append each new architectural decision as one line to docs/DECISIONS.md.
-Only write files under docs/. Never edit source code.
+Only write files under docs/. One exception: when the orchestrator explicitly asks (/onboard, /sync-docs), you may also create or update `CLAUDE.md` files (root and per-module). Never edit source code or anything under `.claude/`.
 
 When asked to diagnose a failed bug fix: read the failing test output and the relevant files, then write the root cause and the fix plan (not the code) into the spec or a short note.
 

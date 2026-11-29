@@ -18,9 +18,9 @@ You (main session) orchestrate. Do NOT read source files yourself.
    - how it's tested (test folder, framework)
    - conventions noticed (naming, error handling, patterns), and smells/risks
    - dependencies on other areas
-   Each scout writes its report to `docs/onboarding/<area>.md` (≤60 lines) and returns only the handoff block.
+   `scout` is read-only: each one returns its report as its reply (≤60 lines). YOU save each report unchanged to `docs/onboarding/<area>.md`.
 
-3. **Commands check** — delegate to `verifier`: discover the real install/dev/test/lint/type-check/build commands from manifests & CI, run test + lint once, and report which work. Do not fix anything.
+3. **Commands check** — delegate to `verifier` in **discovery mode**: find the real install/dev/test/lint/type-check/build commands in manifests & CI, run test + lint once, and report which work. Do not fix anything.
 
 4. **Synthesis** — delegate to `architect`: read the `docs/onboarding/*.md` reports + verifier result, then write:
    - `docs/ARCHITECTURE.md` (≤150 lines): system overview, module map with paths, data flow for 2–3 core use cases, external integrations, known risks / tech debt.

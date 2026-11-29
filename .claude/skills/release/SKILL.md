@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Bump (optional): $ARGUMENTS
 
-1. **Pre-flight** (stop on failure): on BASE (find as in `/feature` step 0); `git status --short` empty; if a remote exists, `git pull --ff-only`.
+1. **Pre-flight** (stop on failure): on BASE (read step 0 of `.claude/skills/feature/SKILL.md` for how to find it); `git status --short` empty; if a remote exists, `git pull --ff-only`.
 2. **Verify** — `verifier` must pass fully. Do not release with failing checks.
    **Security gate** — if no `docs/security/audit-*.md` exists since the last tag, ask the user whether to run `/audit deps` (dependency-only, cheaper) or a full `/audit` before releasing. Any open critical finding blocks the release unless the user explicitly accepts the risk.
 3. **Collect** — last tag: `git describe --tags --abbrev=0` (none → this is the first release, start at `0.1.0` unless the version file says otherwise). Commits: `git log <lastTag>..HEAD --oneline`.

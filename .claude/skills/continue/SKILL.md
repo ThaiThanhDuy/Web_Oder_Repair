@@ -23,6 +23,6 @@ Rebuild context from files — do NOT re-scan the codebase.
    - done tasks / remaining tasks
    - uncommitted changes (if any) and blockers
    - proposed next step (e.g. "implementer on T3", "review", "/pr")
-6. Ask whether to proceed. On yes, continue with the matching step of the `/feature` (or `/fix`) pipeline, using the same agents and rules.
+6. Ask whether to proceed. On yes, first read `.claude/skills/feature/SKILL.md` (or `.claude/skills/fix/SKILL.md`), then continue with the matching step of that pipeline, using the same agents and rules. Do not work from memory.
 
 If nothing is in progress: say so in one line and suggest `/feature` or `/fix`.

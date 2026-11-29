@@ -17,6 +17,7 @@ Rules:
 - Report each finding as `path:line — one-sentence purpose`.
 - Explicitly list what DOES NOT exist yet (missing tables, modules, tests).
 - Max 20 findings. Do not propose solutions or designs.
+- You cannot write files. If asked for an area report (e.g. by /onboard), return it as your reply (≤60 lines, the 20-finding cap does not apply); the orchestrator saves it.
 
 End with the handoff block:
 STATUS / FILES / RESULT / NEXT
