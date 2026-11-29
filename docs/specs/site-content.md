@@ -1,6 +1,6 @@
 # Spec: site-content — public site + repair request booking
 
-Status: approved
+Status: done
 Owner: architect · Approved by: user on 2026-11-29
 Branch: `feat/site-content` · Merges roadmap items 001 (site content) and 002 (booking form) from 000-foundation.
 
@@ -413,3 +413,8 @@ U = unit, J = jsdom, DB = integration, M = manual. "+" = added by test-designer;
 - AC no PII in logs: U `submit`, `actions`; + `actions.pipeline` every console method with `DrizzleQueryError` params; success/invalid log nothing.
 - + U `next-config`: `logging.serverFunctions: false` stays (dev log would print form values).
 - AC env vars: U `env`. AC DEPLOY.md psql, Lighthouse, no-JS: M (T12 Notes; Lighthouse not run).
+
+### Final review (2026-11-29)
+- reviewer: approved, no blockers/majors. Open minor findings: (1) `error.tsx` should use `retry` instead of `reset`; (2) date replacement form tokens by retry reason to avoid a spurious `too_fast`; (3) refund rate-limit quota when the insert fails; (4) log a data-free warning on honeypot hits.
+- security-auditor: 0 critical, 0 high, 2 medium (SC-01, SC-02), 6 low. See `docs/security/audit-2026-11-29-site-content.md`. Not yet fixed.
+- Not verified: build with no `.env` file on disk; Lighthouse mobile; no-JS check in a real browser after the form-token fix; production Docker stack with this feature; card hover with a real mouse.
