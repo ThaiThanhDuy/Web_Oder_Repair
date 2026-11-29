@@ -30,10 +30,10 @@ export const repairRequests = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Maintained by the DB trigger repair_requests_touch_updated_at (DB clock).
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+      .defaultNow(),
     customerName: varchar("customer_name", { length: 80 }).notNull(),
     phone: varchar("phone", { length: 16 }).notNull(), // E.164 +84…
     address: varchar("address", { length: 200 }).notNull(),
@@ -48,6 +48,7 @@ export const repairRequests = pgTable(
   (t) => [
     index("repair_requests_created_at_idx").on(t.createdAt),
     index("repair_requests_status_idx").on(t.status),
+    index("repair_requests_updated_at_idx").on(t.updatedAt),
   ],
 );
 

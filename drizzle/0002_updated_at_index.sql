@@ -1,0 +1,1 @@
+CREATE INDEX "repair_requests_updated_at_idx" ON "repair_requests" USING btree ("updated_at");

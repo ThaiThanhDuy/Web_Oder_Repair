@@ -15,6 +15,20 @@
       "when": 1795924476214,
       "tag": "0001_repair_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795955086371,
+      "tag": "0002_updated_at_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795955086871,
+      "tag": "0003_updated_at_trigger",
+      "breakpoints": true
     }
   ]
 }
