@@ -56,6 +56,11 @@ export default function PrivacyPolicyPage() {
           chỉ IP dưới dạng mã băm, chỉ giữ tạm trong bộ nhớ. Địa chỉ IP không
           được lưu cùng yêu cầu của bạn.
         </p>
+        <p>
+          Máy chủ web không ghi nhật ký truy cập và được cấu hình để bỏ địa chỉ
+          IP khỏi nhật ký lỗi kỹ thuật. Nhật ký của ứng dụng không ghi họ tên,
+          số điện thoại hay địa chỉ.
+        </p>
       </PolicySection>
 
       <PolicySection title="Mục đích sử dụng">
@@ -67,7 +72,15 @@ export default function PrivacyPolicyPage() {
 
       <PolicySection title="Thời gian lưu giữ">
         <p>
-          Thông tin yêu cầu được lưu trong 24 tháng sau khi yêu cầu hoàn tất.
+          Mỗi yêu cầu được lưu tối đa 24 tháng kể từ lần cập nhật gần nhất (ví
+          dụ: khi đổi trạng thái hoặc sửa thông tin theo đề nghị của bạn), dù
+          yêu cầu đã hoàn tất hay chưa. Sau thời hạn này, hệ thống tự động xóa
+          hẳn yêu cầu cùng lịch sử trạng thái của nó. Việc xóa chạy mỗi ngày một
+          lần, nên dữ liệu có thể còn thêm khoảng một ngày sau khi hết hạn.
+        </p>
+        <p>
+          Bản sao lưu cơ sở dữ liệu được tạo trước thời điểm xóa vẫn có thể chứa
+          dữ liệu đó cho đến khi bản sao lưu ấy bị xóa.
         </p>
       </PolicySection>
 
@@ -78,7 +91,11 @@ export default function PrivacyPolicyPage() {
       <PolicySection title="Quyền của bạn">
         <p>
           Bạn có thể yêu cầu xem, chỉnh sửa hoặc xóa dữ liệu cá nhân của mình
-          bằng cách gọi hotline {siteConfig.phoneDisplay}.
+          bằng cách gọi hotline {siteConfig.phoneDisplay}. Để tránh người khác
+          giả danh bạn, chúng tôi sẽ gọi lại đúng số điện thoại đã dùng khi gửi
+          yêu cầu và hỏi lại một vài thông tin trong yêu cầu đó trước khi cung
+          cấp, sửa hoặc xóa dữ liệu. Việc sửa thông tin được tính là một lần cập
+          nhật yêu cầu.
         </p>
       </PolicySection>
 

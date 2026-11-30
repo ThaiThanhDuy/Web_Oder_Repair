@@ -160,7 +160,17 @@ describe("Privacy policy page", () => {
   it("states retention, no selling and the hotline for data requests", () => {
     const { container } = render(<PrivacyPolicyPage />);
 
-    expect(container).toHaveTextContent("24 tháng sau khi yêu cầu hoàn tất");
+    for (const phrase of [
+      "kể từ lần cập nhật gần nhất",
+      "xóa hẳn",
+      "bản sao lưu",
+      "gọi lại đúng số điện thoại",
+      "không ghi nhật ký truy cập",
+    ]) {
+      // Case-insensitive: the backup paragraph starts with "Bản sao lưu".
+      expect(container.textContent?.toLowerCase()).toContain(phrase);
+    }
+    expect(container).not.toHaveTextContent("sau khi yêu cầu hoàn tất");
     expect(container).toHaveTextContent("không bán dữ liệu cá nhân");
     expect(container).toHaveTextContent(
       "xem, chỉnh sửa hoặc xóa dữ liệu cá nhân của mình bằng cách gọi hotline 0900 000 000",

@@ -349,3 +349,16 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
   headers. Not run: negative controls against a deliberately broken Caddyfile / compose.yaml (the harness denied the
   command); assertion code was only checked offline with made-up strings. Follow-up (unverified): the filter removes
   fields only, so another proxy error type could still put a client address inside a message string.
+- T6: unverified risk, still open. The Caddy log filter removes named `request>...` fields only; another kind of proxy
+  error could keep a client address inside a message string or another field (only the upstream-down 502 was tested).
+  The privacy page keeps the exact spec text ("được cấu hình để bỏ địa chỉ IP khỏi nhật ký lỗi kỹ thuật"); DEPLOY.md
+  makes no wider guarantee and lists this as a limit. Reviewer / legal review: confirm the wording before launch.
+- T6: verified on the dev DB (fake rows, then removed): a failed manual `psql` statement is logged by Postgres (`db`
+  container log) with the substituted literals (phone, new value). Documented in DEPLOY.md and DATA-REQUESTS.md; `db`
+  logging is unchanged. Follow-up (not in spec): decide whether to restrict Postgres error-statement logging. The
+  privacy sentence about logs covers the application's logs, not the database's.
+- T6: the runbook psql commands ran interactively on the dev DB (`-d app_dev`). The production commands in DEPLOY.md
+  (health `curl`, `docker compose run --rm purge ... --dry-run`, backup, restart) were not run. DEPLOY.md words the
+  bridge-IP limit as "processes on the host (e.g. host root)" because it is not presented as root-only.
+- T6: gap for later: the offline record holds deleted ids only, so corrections lost in a backup restore cannot be
+  re-applied from it (DEPLOY.md says so).
