@@ -1,15 +1,16 @@
 # Progress
 
 ## Current feature
-docs/specs/launch-safety.md
+<!-- spec path -->
 
 ## Tasks
-T1 ✅ · T2 ✅ · T3 ✅ · T4 ✅ · T5 ✅ · T6 ✅
+<!-- T1 ✅ · T2 🔄 · T3 ⏳ -->
 
 ## Blockers
-Before launch (see specs/site-content.md "Final review"): SC-01, SC-02, real business info, legal review of the privacy text.
+Before launch (see specs/launch-safety.md "Final review"): LS-02, R1, LS-04 check on the VPS, LS-01 (SC-01 only partly fixed), real business info, legal review of the privacy text.
 
 ## Done features
 <!-- YYYY-MM-DD — feature — spec path -->
 2026-11-29 — project foundation — docs/specs/000-foundation.md
 2026-11-29 — public site and booking form — docs/specs/site-content.md
+2026-11-30 — trusted client IP and data retention — docs/specs/launch-safety.md

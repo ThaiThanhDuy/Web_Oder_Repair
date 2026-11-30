@@ -1,6 +1,6 @@
 # Spec: launch-safety — trusted client IP (SC-01) and real data retention (SC-02)
 
-Status: approved
+Status: done
 Owner: architect · Approved by: user on 2026-11-29
 Branch: `feat/launch-safety` (stacked on `feat/site-content`) · Date: 2026-11-29
 Fixes audit findings SC-01 and SC-02 in `docs/security/audit-2026-11-29-site-content.md`.
@@ -379,3 +379,9 @@ Per acceptance criterion, in the order listed above (AC1-AC10):
   - Not covered: a real committed purge (forbidden against a DB); a commit whose reply is lost.
 - AC8 dev rows unchanged: manual before/after count and max `updated_at` around `test:integration`.
 - AC9 privacy text: `pages.test.tsx`. AC10 docs and `APP_PORT`: review and grep.
+
+### Final review (2026-11-30)
+- reviewer: approved, no blockers/majors, 7 minors. Most relevant, still open: (R1) `purge.mjs` has no query/lock timeout, so a hung run silently stops retention; (R2) DATA-REQUESTS.md cannot erase a single optional field; (R3) delete-by-id is not bound to the phone number.
+- security-auditor: 0 critical, 0 high, 1 medium, 8 low. SC-01 partly fixed, SC-02 fixed with low residuals. See `docs/security/audit-2026-11-30-launch-safety.md`. Open: LS-01 (medium, about 10 IPs can drain the global cap), LS-02 (Caddy `error` message can contain the client IP, so the privacy sentence is misleading), LS-03 (db log values), LS-04 (real client IP not verified on the VPS), LS-05..LS-09.
+- Orchestrator: `npm run db:migrate` + `npm run test:integration` 18/18 on the final code; dev DB had 0 rows before and after.
+- Not verified: full production stack never started; no real VPS/domain/certificate; mutation checks for the purge tests and smoke script (commands were denied by permissions); build with no `.env` file on disk.
