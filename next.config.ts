@@ -10,6 +10,16 @@ const securityHeaders = [
   },
 ];
 
+// Admin pages stay out of search results. "strict-origin" never puts a path in
+// a Referer header, so URLs with request ids cannot leak; it replaces the global
+// policy here. Not "no-referrer": browsers then send `Origin: null` on native
+// form posts, and Next rejects those Server Actions, which breaks the forms
+// without JavaScript. Cache-Control is left to Next: admin pages are dynamic.
+const adminHeaders = [
+  { key: "X-Robots-Tag", value: "noindex, nofollow" },
+  { key: "Referrer-Policy", value: "strict-origin" },
+];
+
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
@@ -20,7 +30,12 @@ const nextConfig: NextConfig = {
   // previous state echoes the customer's name and address.
   logging: { serverFunctions: false },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // Order matters: for the same header key, the later entry wins.
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/admin", headers: adminHeaders },
+      { source: "/admin/:path*", headers: adminHeaders },
+    ];
   },
 };
 
