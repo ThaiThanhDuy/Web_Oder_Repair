@@ -594,3 +594,7 @@ prop, messages per state.
   fails, and exits 1 with a fixed line if argon2 is missing or hashing fails; `main(argv, io)` is exported for tests.
   `package-lock.json` was left untouched, so its root `engines` still says `>=24`.
 - T3 follow-up for T6: no app code imports `src/server/admin/*` yet, so `next build` has not bundled the `.mjs` import.
+- T4: every `sessions-repo` function wraps errors (`admin: <fn> failed` + `code`, no `cause`) through a private `guard`
+  helper, so `auth.ts` (T5) needs no wrapping of its own. T7 needs the same logic and may move it to a shared module.
+- T4: `db:migrate` run twice (4 → 5 applied, then unchanged); `test:integration` 31 passed on a dev DB with 0 rows in
+  all three tables before and after.

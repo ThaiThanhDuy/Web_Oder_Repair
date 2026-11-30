@@ -67,3 +67,16 @@ export const requestStatusEvents = pgTable(
   },
   (t) => [index("request_status_events_request_id_idx").on(t.requestId)],
 );
+
+// Admin logins. Holds no personal data; only the SHA-256 of the cookie token.
+export const adminSessions = pgTable("admin_sessions", {
+  tokenHash: varchar("token_hash", { length: 64 }).primaryKey(),
+  credentialTag: varchar("credential_tag", { length: 32 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});

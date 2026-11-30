@@ -29,6 +29,13 @@
       "when": 1795955086871,
       "tag": "0003_updated_at_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796018644308,
+      "tag": "0004_admin_sessions",
+      "breakpoints": true
     }
   ]
 }
