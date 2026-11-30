@@ -598,3 +598,19 @@ prop, messages per state.
   helper, so `auth.ts` (T5) needs no wrapping of its own. T7 needs the same logic and may move it to a shared module.
 - T4: `db:migrate` run twice (4 → 5 applied, then unchanged); `test:integration` 31 passed on a dev DB with 0 rows in
   all three tables before and after.
+- T5 (follow-up from T3): the server login limits are measured after NFC (username: trimmed, then NFC), like the CLI,
+  so a decomposed (NFD) Vietnamese password within the limit is accepted. Raw cap checked before normalising: 4 x the
+  limit in UTF-16 units (password 512, trimmed username 256; 4 is the maximum NFD expansion), so huge input is refused
+  without `normalize`. `verify` still gets the password as typed. `state.username` stays the first 64 raw units.
+- T5 follow-up for T6: HTML `maxLength={128}` (password) and `maxLength={64}` (username) count raw UTF-16 units, not
+  NFC. A keyboard sending decomposed text would be cut or blocked by the browser before the server sees an in-limit
+  password. T6 should raise or drop the password `maxLength` (e.g. 512, the server raw cap) and cover it in
+  `login-form.test.tsx`; this changes the "Login page" UI design value.
+- T5: `endAdminSession` does not call `cookies().delete(name)` as in Shared interfaces: in Next 16.4.6 that emits no
+  `Secure`, and browsers ignore any `Set-Cookie` for a `__Host-` name without it, so the cookie would survive logout.
+  It passes `{ name, httpOnly, secure, sameSite, path }`; a unit test checks the header made by Next's
+  `ResponseCookies`. T6 should confirm the logout `Set-Cookie` on the built server.
+- T5: `processLogin` itself logs `admin: login rate limited`; `loginAction` (T6) only logs
+  `admin: login failed (server error)` and passes `loginLimiters` + `loginGate`. Tests are split into `login.test.ts`,
+  `login-limits.test.ts` and `login.test-helpers.ts` (300-line rule). Still no app code imports `auth.ts`/`login.ts`,
+  so `next build` has not bundled the `.mjs` import.
