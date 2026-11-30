@@ -1,6 +1,6 @@
 # Spec: admin — single-admin login, request list, detail, status + note with history
 
-Status: approved
+Status: done
 Owner: architect · Approved by: user on 2026-11-30
 Branch: `feat/admin` (from `main`) · Date: 2026-11-30
 
@@ -673,7 +673,7 @@ prop, messages per state.
 - T10 for the owner / review: (1) the privacy sentence "Chỉ người quản lý … xem được yêu cầu của bạn, sau khi đăng
   nhập vào trang quản trị" is kept as specified but is broader than the system guarantees: server access (the psql
   runbooks) and backups also expose requests, and the policy does not say whether technicians receive them. (2) The
-  `rate_limited` message says 15 minutes, but the global limit can last up to 60 (explained in `DEPLOY.md`).
+  `rate_limited` message says 15 minutes, but the global limit can last up to 60 (explained in `DEPLOY.md`). (Resolved by commit a1f0e3d: the message now says up to 60 minutes.)
 - T9 built-server check (port 3419, temporary database `app_t9_check` with a fake row, dropped afterwards; `app_dev`
   had 0 rows in the three tables before and after). Headless Chrome at 375 px, JS on and off: save (one event),
   unchanged (`updated_at` same), conflict (nothing written, typed input kept, fresh badge and version, second save
@@ -697,5 +697,12 @@ By acceptance criterion (U = unit, I = integration, M = manual). "+" marks cases
 - Updates and history: I existing repo tests; + U `requests-repo-transaction` (`for update`, rollback when update or
   event insert fails, no personal data in errors); + I forged extra fields and double submit. No two-connection race.
 - Logs: + all console methods across every login outcome; + `error.test` (error page shows and logs nothing).
-- Known bug (`it.fails` in `login-form-lockout`): the message says 15 minutes; the global lockout lasts up to 60.
+- Known bug (`it.fails` in `login-form-lockout`): the message says 15 minutes; the global lockout lasts up to 60. (Resolved by commit a1f0e3d: the message now says up to 60 minutes.)
 - Phone/no-JS check M (T6, T8, T9); docs and privacy U `pages.test` + review.
+
+### Final review (2026-11-30)
+- reviewer: approved, no blockers/majors, all seven deviations accepted. Open minors: (R1) unmatched `/admin/*` URLs show the public 404 with public chrome; (R3) logout with an already-dead session does not clear the stale cookie. (R2, stale notes, is fixed.)
+- security-auditor: 0 critical, 0 high, 0 medium, 5 low (AD-01..AD-05). See `docs/security/audit-2026-11-30-admin.md`. Open: AD-01 (cheap lockout of new logins), AD-02 (privacy sentence over-claims; owner decision), AD-03 (password policy is length-only), AD-04 (no HSTS/CSP in front of a login), AD-05.
+- Tests: 829/829 unit; `test:integration` 74/74 (run by test-designer; only a UI string changed afterwards).
+- Not verified: build with no `.env` on disk (clean-copy commands were denied); behaviour behind real Caddy/TLS; real phone and iOS Safari; mutation checks; two-connection race on the row lock.
+
