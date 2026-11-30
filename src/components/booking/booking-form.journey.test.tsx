@@ -3,7 +3,7 @@
 // (and so `initialToken`) is never rendered again between submissions.
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { submitBooking } from "@/app/dat-lich/actions";
+import type { submitBooking } from "@/app/(site)/dat-lich/actions";
 import {
   processBookingSubmission,
   type SubmitDeps,

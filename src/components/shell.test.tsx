@@ -2,9 +2,11 @@
 import { render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import SiteLayout from "@/app/(site)/layout";
+import Template from "@/app/(site)/template";
 import RootLayout from "@/app/layout";
-import Template from "@/app/template";
 import { StickyCallBar } from "./call-bar";
+import { SiteChrome } from "./site-chrome";
 import { SiteFooter } from "./site-footer";
 import { SampleBanner, SiteHeader } from "./site-header";
 
@@ -117,11 +119,11 @@ describe("SiteFooter", () => {
 describe("page shell", () => {
   it("wraps only page content in the page transition", () => {
     const html = renderToStaticMarkup(
-      <RootLayout>
+      <SiteChrome>
         <Template>
           <p id="content">content</p>
         </Template>
-      </RootLayout>,
+      </SiteChrome>,
     );
     const doc = new DOMParser().parseFromString(html, "text/html");
 
@@ -133,5 +135,27 @@ describe("page shell", () => {
       null,
     );
     expect(doc.querySelectorAll(".page-enter")).toHaveLength(1);
+  });
+
+  it("gives (site) pages the public chrome", () => {
+    const child = <p id="content">content</p>;
+
+    expect(renderToStaticMarkup(<SiteLayout>{child}</SiteLayout>)).toBe(
+      renderToStaticMarkup(<SiteChrome>{child}</SiteChrome>),
+    );
+  });
+
+  it("keeps the root layout free of public chrome", () => {
+    const html = renderToStaticMarkup(
+      <RootLayout>
+        <p id="content">content</p>
+      </RootLayout>,
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+
+    expect(doc.documentElement.getAttribute("lang")).toBe("vi");
+    expect(doc.querySelector("main")).toBeNull();
+    expect(doc.body.children).toHaveLength(1);
+    expect(doc.querySelector("body > #content")).not.toBeNull();
   });
 });

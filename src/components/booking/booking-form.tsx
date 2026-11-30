@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import type { submitBooking } from "@/app/dat-lich/actions";
+import type { submitBooking } from "@/app/(site)/dat-lich/actions";
 import {
   AlertIcon,
   BoltIcon,

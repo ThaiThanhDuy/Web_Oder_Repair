@@ -2,12 +2,12 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ServicePage } from "./service-page";
-import PriceListPage from "@/app/bang-gia/page";
-import PrivacyPolicyPage from "@/app/chinh-sach-bao-mat/page";
-import ErrorPage from "@/app/error";
+import PriceListPage from "@/app/(site)/bang-gia/page";
+import PrivacyPolicyPage from "@/app/(site)/chinh-sach-bao-mat/page";
+import ErrorPage from "@/app/(site)/error";
 import NotFound from "@/app/not-found";
-import ElectricalRoute from "@/app/sua-dien/page";
-import PlumbingRoute from "@/app/sua-nuoc/page";
+import ElectricalRoute from "@/app/(site)/sua-dien/page";
+import PlumbingRoute from "@/app/(site)/sua-nuoc/page";
 import { priceList, pricesFor } from "@/content/prices";
 import { services } from "@/content/services";
 import { formatPrice } from "@/lib/format";
@@ -181,17 +181,30 @@ describe("Privacy policy page", () => {
 describe("Not found page", () => {
   it("is in Vietnamese and links home and to the hotline", () => {
     render(<NotFound />);
+    // Scoped to main: the chrome around it has its own call links.
+    const main = within(screen.getByRole("main"));
 
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+    expect(main.getByRole("heading", { level: 1 })).toHaveTextContent(
       "Không tìm thấy trang",
     );
-    expect(screen.getByRole("link", { name: "Về trang chủ" })).toHaveAttribute(
+    expect(main.getByRole("link", { name: "Về trang chủ" })).toHaveAttribute(
       "href",
       "/",
     );
     expect(
-      screen.getByRole("link", { name: "Gọi 0900 000 000" }),
+      main.getByRole("link", { name: "Gọi 0900 000 000" }),
     ).toHaveAttribute("href", "tel:+84900000000");
+  });
+
+  it("keeps the public chrome around itself", () => {
+    render(<NotFound />);
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Liên hệ nhanh" }),
+    ).toBeInTheDocument();
   });
 });
 

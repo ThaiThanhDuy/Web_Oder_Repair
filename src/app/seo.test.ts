@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { siteConfig } from "@/config/site";
-import { metadata as priceListMetadata } from "./bang-gia/page";
-import { metadata as privacyMetadata } from "./chinh-sach-bao-mat/page";
+import { metadata as priceListMetadata } from "./(site)/bang-gia/page";
+import { metadata as privacyMetadata } from "./(site)/chinh-sach-bao-mat/page";
 import { metadata } from "./layout";
 import { metadata as notFoundMetadata } from "./not-found";
 import robots from "./robots";
-import { metadata as electricalMetadata } from "./sua-dien/page";
-import { metadata as plumbingMetadata } from "./sua-nuoc/page";
+import { metadata as electricalMetadata } from "./(site)/sua-dien/page";
+import { metadata as plumbingMetadata } from "./(site)/sua-nuoc/page";
 import sitemap from "./sitemap";
 
 describe("SEO baseline", () => {

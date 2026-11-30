@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { submitBooking } from "@/app/dat-lich/actions";
+import type { submitBooking } from "@/app/(site)/dat-lich/actions";
 import type { BookingFormState, BookingValues } from "@/lib/booking";
 import { BookingAlerts, BookingForm } from "./booking-form";
 
