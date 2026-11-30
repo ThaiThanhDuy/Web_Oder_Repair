@@ -362,3 +362,20 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
   bridge-IP limit as "processes on the host (e.g. host root)" because it is not presented as root-only.
 - T6: gap for later: the offline record holds deleted ids only, so corrections lost in a backup restore cannot be
   re-applied from it (DEPLOY.md says so).
+
+## Test plan
+
+Per acceptance criterion, in the order listed above (AC1-AC10):
+- AC1 deps and dev files unchanged: review of the diff; no test.
+- AC2 lint/typecheck/test/build with no env or DB: commands (`npm test` includes all `scripts/**/*.test.mjs`).
+- AC3 compose shape: static assertions in `smoke-proxy.sh` plus manual `docker compose config`.
+- AC4 proxy: `npm run smoke:proxy` (e2e, Docker). AC5 /64 key: unit `client-ip.test.ts`, `submit.test.ts`.
+- AC6 trigger and index: integration `updated-at.integration.test.ts`, `db:migrate` twice.
+- AC7 purge: unit `purge-core.test.mjs`; integration `purge.integration.test.mjs` (rolled back, CLI `--dry-run` only).
+  - CLI transaction, unit `purge.test.mjs` (fake pg, sockets blocked): commit vs dry-run rollback; refusal exit 2;
+    failure at connect/begin/guard/count/delete/commit/rollback/end; code-only logs; no client on bad argv or no URL.
+  - Schedule, unit `purge-repeat.test.mjs` (fake timers): 24 h / 1 h boundaries, recovery, no overlap, dry run
+    persists; SIGTERM/SIGINT idle, mid-run, mid-failure, repeated. Real child: `--dry-run`, closed port, signals.
+  - Not covered: a real committed purge (forbidden against a DB); a commit whose reply is lost.
+- AC8 dev rows unchanged: manual before/after count and max `updated_at` around `test:integration`.
+- AC9 privacy text: `pages.test.tsx`. AC10 docs and `APP_PORT`: review and grep.
