@@ -15,6 +15,7 @@ export const REQUEST_STATUSES = [
   "done",
   "cancelled",
 ] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
 export const CATEGORY_LABELS: Record<ServiceCategory, string> = {
   electrical: "Điện",

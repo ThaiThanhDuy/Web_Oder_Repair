@@ -18,3 +18,12 @@ export function normalizeVnPhone(input: string): string | null {
     ? `+84${national}`
     : null;
 }
+
+const E164_NINE_DIGITS = /^\+84\d{9}$/;
+
+/** "+84912345678" -> "0912 345 678". Any other input is returned unchanged. */
+export function formatVnPhoneDisplay(e164: string): string {
+  if (!E164_NINE_DIGITS.test(e164)) return e164;
+  const local = `0${e164.slice(3)}`;
+  return `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
+}
