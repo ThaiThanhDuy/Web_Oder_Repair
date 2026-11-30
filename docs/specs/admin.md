@@ -639,3 +639,9 @@ prop, messages per state.
   import. `next start` warns that it does not support `output: standalone` but serves correctly.
 - T6: to check "no public chrome" in HTML, ignore the inline flight scripts (they serialize the root 404 tree, which
   includes `SiteChrome`); the rendered admin DOM has none of it.
+- T7: `guard` moved from `sessions-repo.ts` to `src/server/admin/guard.ts`, shared with `requests-repo.ts`.
+  `readUpdateForm` reads the fields `id`, `status`, `note`, `version` (T9 must use these names); a missing or non-string
+  `note` is a form error, so a broken post cannot erase the stored note. DB tests are split into
+  `requests-repo.integration.test.ts`, `requests-repo-update.integration.test.ts` and `requests-repo.test-helpers.ts`
+  (300-line rule); they use `repeatable read` so concurrent commits cannot change the counts. The `for update` lock
+  is not tested with two concurrent connections (that would need committed rows).

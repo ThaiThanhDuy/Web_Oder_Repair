@@ -3,6 +3,7 @@ import { and, eq, gt, lte, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { adminSessions } from "@/server/db/schema";
 import type { DbExecutor } from "@/server/db/types";
+import { guard } from "./guard";
 import {
   SESSION_ABSOLUTE_DAYS,
   SESSION_IDLE_DAYS,
@@ -13,23 +14,6 @@ import {
 const idleCutoff = sql`now() - make_interval(days => ${SESSION_IDLE_DAYS})`;
 const touchCutoff = sql`now() - make_interval(mins => ${SESSION_TOUCH_MINUTES})`;
 const absoluteExpiry = sql`now() + make_interval(days => ${SESSION_ABSOLUTE_DAYS})`;
-
-/** Rethrows with only the pg/socket code: Drizzle's message lists the query
- *  parameters, and Next logs uncaught errors. No `cause` on purpose. */
-async function guard<T>(op: string, run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    const outer = error as {
-      code?: unknown;
-      cause?: { code?: unknown };
-    } | null;
-    const code = outer?.cause?.code ?? outer?.code;
-    throw Object.assign(new Error(`admin: ${op} failed`), {
-      code: typeof code === "string" ? code : undefined,
-    });
-  }
-}
 
 /** Stores a new session and, in the same transaction, drops every dead row. */
 export async function createSessionRow(
