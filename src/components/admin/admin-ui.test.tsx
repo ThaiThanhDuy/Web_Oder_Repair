@@ -115,6 +115,19 @@ describe("StatusFilter", () => {
     );
     expect(current.map((chip) => chip.textContent)).toEqual([text]);
   });
+
+  // jsdom has no layout, so this guards the classes: the pinned chip keeps a
+  // far-right filter on screen without JS, and snapping would hide chips.
+  it("pins only the active chip, in a row without scroll snapping", () => {
+    const { container } = render(
+      <StatusFilter active="cancelled" counts={COUNTS} />,
+    );
+
+    const pinned = chips().filter((chip) => chip.classList.contains("sticky"));
+    expect(pinned.map((chip) => chip.textContent)).toEqual(["Đã hủy · 3"]);
+    expect(pinned[0]).toHaveClass("inset-x-4");
+    expect(container.innerHTML).not.toContain("snap-");
+  });
 });
 
 describe("RequestCard", () => {

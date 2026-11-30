@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RequestStatus } from "@/lib/booking";
+import { requireAdmin } from "@/server/admin/auth";
+import {
+  countRequestsByStatus,
+  listRepairRequests,
+  type RequestListItem,
+} from "@/server/admin/requests-repo";
+import AdminPage, { dynamic } from "./page";
+
+vi.mock("@/server/admin/auth", () => ({
+  requireAdmin: vi.fn(),
+  endAdminSession: vi.fn(),
+}));
+vi.mock("@/server/admin/requests-repo", () => ({
+  listRepairRequests: vi.fn(),
+  countRequestsByStatus: vi.fn(),
+}));
+
+const COUNTS: Record<RequestStatus, number> = {
+  new: 5,
+  contacted: 4,
+  scheduled: 2,
+  in_progress: 1,
+  done: 30,
+  cancelled: 3,
+};
+
+function item(id: string, customerName: string): RequestListItem {
+  return {
+    id,
+    createdAt: new Date("2026-11-30T07:05:00Z"),
+    customerName,
+    phone: "+84912345678",
+    address: "12 phố Huế, Hà Nội",
+    serviceCategory: "electrical",
+    urgency: "urgent",
+    preferredTime: null,
+    status: "new",
+  };
+}
+
+const AN = item("3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c", "Nguyễn Văn An");
+const BINH = item("7a1c2d3e-4b5f-4a6b-9c8d-0e1f2a3b4c5d", "Trần Thị Bình");
+const ITEMS = [AN, BINH];
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+async function renderPage(searchParams: SearchParams = {}) {
+  return render(
+    await AdminPage({ searchParams: Promise.resolve(searchParams) }),
+  );
+}
+
+function hrefOf(name: string) {
+  return screen.getByRole("link", { name }).getAttribute("href");
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(listRepairRequests).mockResolvedValue({
+    items: ITEMS,
+    hasNext: false,
+  });
+  vi.mocked(countRequestsByStatus).mockResolvedValue(COUNTS);
+});
+
+describe("admin list page", () => {
+  it("is always dynamic", () => {
+    expect(dynamic).toBe("force-dynamic");
+  });
+
+  it("checks the session before reading any data", async () => {
+    await renderPage();
+
+    expect(requireAdmin).toHaveBeenCalledBefore(vi.mocked(listRepairRequests));
+    expect(requireAdmin).toHaveBeenCalledBefore(
+      vi.mocked(countRequestsByStatus),
+    );
+  });
+
+  it("reads no data without a session", async () => {
+    vi.mocked(requireAdmin).mockRejectedValue(new Error("redirect:login"));
+
+    await expect(renderPage()).rejects.toThrow("redirect:login");
+
+    expect(listRepairRequests).not.toHaveBeenCalled();
+    expect(countRequestsByStatus).not.toHaveBeenCalled();
+  });
+
+  it("waits for the session before it starts the queries", async () => {
+    let allow: () => void = () => {};
+    vi.mocked(requireAdmin).mockReturnValue(
+      new Promise((resolve) => {
+        allow = () => resolve({ tokenHash: "hash" });
+      }),
+    );
+
+    const page = renderPage();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(listRepairRequests).not.toHaveBeenCalled();
+    expect(countRequestsByStatus).not.toHaveBeenCalled();
+
+    allow();
+    await page;
+    expect(listRepairRequests).toHaveBeenCalledOnce();
+  });
+
+  it("lists the open requests of page 1 by default", async () => {
+    await renderPage();
+
+    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith({
+      filter: "open",
+      page: 1,
+    });
+  });
+
+  it("passes the status and page from the URL", async () => {
+    await renderPage({ status: "done", page: "3" });
+
+    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith({
+      filter: "done",
+      page: 3,
+    });
+  });
+
+  it("falls back to the defaults for junk in the URL", async () => {
+    await renderPage({ status: "junk", page: "0" });
+
+    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith({
+      filter: "open",
+      page: 1,
+    });
+  });
+
+  it("renders the heading, one card per request and chip counts", async () => {
+    await renderPage();
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Yêu cầu sửa chữa" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(hrefOf("Nguyễn Văn An")).toBe(`/admin/yeu-cau/${AN.id}`);
+    expect(hrefOf("Trần Thị Bình")).toBe(`/admin/yeu-cau/${BINH.id}`);
+
+    const filters = screen.getByRole("navigation", {
+      name: "Lọc theo trạng thái",
+    });
+    expect(
+      within(filters).getByRole("link", { name: "Đang xử lý · 12" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      within(filters).getByRole("link", { name: "Tất cả · 45" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Phân trang" })).toBeNull();
+    expect(screen.queryByText(/Không có yêu cầu nào/)).toBeNull();
+  });
+
+  it("shows pagination that keeps the status", async () => {
+    vi.mocked(listRepairRequests).mockResolvedValue({
+      items: ITEMS,
+      hasNext: true,
+    });
+
+    await renderPage({ status: "new", page: "2" });
+
+    expect(hrefOf("‹ Trang trước")).toBe("/admin?status=new");
+    expect(hrefOf("Trang sau ›")).toBe("/admin?status=new&page=3");
+  });
+
+  it("has the admin header and a log-out-everywhere button", async () => {
+    await renderPage();
+
+    expect(
+      screen.getByRole("button", { name: "Đăng xuất" }),
+    ).toBeInTheDocument();
+
+    const account = screen.getByRole("region", { name: "Tài khoản" });
+    expect(account).toHaveTextContent(
+      "Đăng xuất trên mọi điện thoại và máy tính đang đăng nhập.",
+    );
+    const button = within(account).getByRole("button", {
+      name: "Đăng xuất mọi thiết bị",
+    });
+    expect(button).toHaveAttribute("type", "submit");
+    expect(button.closest("form")).not.toBeNull();
+  });
+});
+
+describe("admin list page without items", () => {
+  const EMPTY = "Không có yêu cầu nào trong mục này.";
+  const BEYOND = "Trang này không có yêu cầu.";
+
+  beforeEach(() => {
+    vi.mocked(listRepairRequests).mockResolvedValue({
+      items: [],
+      hasNext: false,
+    });
+  });
+
+  it("offers all requests when a filter is empty", async () => {
+    await renderPage({ status: "scheduled" });
+
+    expect(screen.getByText(EMPTY)).toBeInTheDocument();
+    expect(hrefOf("Xem tất cả")).toBe("/admin?status=all");
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText(BEYOND)).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Tài khoản" }),
+    ).toBeInTheDocument();
+  });
+
+  it("has no 'show all' link on the 'all' filter", async () => {
+    await renderPage({ status: "all" });
+
+    expect(screen.getByText(EMPTY)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Xem tất cả" })).toBeNull();
+  });
+
+  it.each([
+    [{ page: "2" }, "/admin"],
+    [{ status: "all", page: "9" }, "/admin?status=all"],
+  ])("links a page beyond the end (%o) to page 1", async (params, href) => {
+    await renderPage(params);
+
+    expect(screen.getByText(BEYOND)).toBeInTheDocument();
+    expect(hrefOf("Về trang đầu")).toBe(href);
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Xem tất cả" })).toBeNull();
+  });
+});

@@ -645,3 +645,15 @@ prop, messages per state.
   `requests-repo.integration.test.ts`, `requests-repo-update.integration.test.ts` and `requests-repo.test-helpers.ts`
   (300-line rule); they use `repeatable read` so concurrent commits cannot change the counts. The `for update` lock
   is not tested with two concurrent connections (that would need committed rows).
+- T8: the active filter chip is `sticky inset-x-4` (CSS only), so after a full page load a filter far to the right
+  (e.g. "Đã hủy") is pinned to the screen edge instead of being off screen; chip order and DOM order are unchanged.
+  The chips sit in an inner `flex w-max` row (the sticky containing block). Differs from the UI design: `snap-x` and
+  `snap-start` are removed, because snapping aligned a chip exactly under the left-pinned one (found in Chrome).
+  Trade-off: the pinned chip covers part of a neighbour until the row is scrolled. Not checked on iOS Safari.
+- T8 built-server check (port 3418, temporary database `app_t8_check` with fake rows, dropped afterwards; `app_dev` had
+  0 rows in `repair_requests`, `request_status_events` and `admin_sessions` before and after). Headless Chrome, JS off:
+  at 375 and 320 px, for all 8 filters, the active chip is on screen at both scroll ends, every chip can be tapped, no
+  horizontal page scroll. At 375 px: links and buttons >= 44 px (card name link excluded: it covers the card), card tap
+  opens the detail URL, the call button keeps its `tel:` link, pagination, "Xem tất cả" and "Đăng xuất mọi thiết bị"
+  work, no console errors. The build ran in the repo, where a local `.env` exists (not opened), so "no `.env`" was not
+  verified for T8.
