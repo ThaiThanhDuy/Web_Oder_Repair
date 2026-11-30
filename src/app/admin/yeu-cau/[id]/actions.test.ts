@@ -1,0 +1,143 @@
+import { revalidatePath } from "next/cache";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UPDATE_INITIAL_STATE } from "@/lib/admin";
+import { requireAdmin } from "@/server/admin/auth";
+import { updateRepairRequest } from "@/server/admin/requests-repo";
+import { updateRequestAction } from "./actions";
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/server/admin/auth", () => ({ requireAdmin: vi.fn() }));
+vi.mock("@/server/admin/requests-repo", () => ({
+  updateRepairRequest: vi.fn(),
+}));
+
+const ID = "3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c";
+const VERSION = "2026-11-30T07:05:00.123456Z";
+
+function form(overrides: Record<string, string> = {}): FormData {
+  const fd = new FormData();
+  const fields = {
+    id: ID,
+    status: "contacted",
+    note: "  Hẹn 9h\r\nmang thang  ",
+    version: VERSION,
+    ...overrides,
+  };
+  for (const [name, value] of Object.entries(fields)) fd.set(name, value);
+  return fd;
+}
+
+const submit = (fd = form()) => updateRequestAction(UPDATE_INITIAL_STATE, fd);
+const VALUES = { status: "contacted", note: "Hẹn 9h\nmang thang" };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(updateRepairRequest).mockResolvedValue("saved");
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("updateRequestAction", () => {
+  it("checks the session before writing", async () => {
+    await submit();
+
+    expect(requireAdmin).toHaveBeenCalledBefore(vi.mocked(updateRepairRequest));
+  });
+
+  it("does nothing without a session", async () => {
+    vi.mocked(requireAdmin).mockRejectedValue(new Error("redirect:login"));
+
+    await expect(submit()).rejects.toThrow("redirect:login");
+
+    expect(updateRepairRequest).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("saves the normalised form", async () => {
+    await submit();
+
+    expect(updateRepairRequest).toHaveBeenCalledExactlyOnceWith({
+      id: ID,
+      status: "contacted",
+      adminNote: VALUES.note,
+      version: VERSION,
+    });
+  });
+
+  it.each([
+    ["bad id", { id: "nope" }],
+    ["bad status", { status: "paid" }],
+    ["bad version", { version: "yesterday" }],
+  ])("rejects a %s without a repository call", async (_name, overrides) => {
+    const state = await submit(form(overrides));
+
+    expect(state).toMatchObject({
+      status: "invalid",
+      fieldErrors: {
+        form: "Dữ liệu gửi lên không hợp lệ. Vui lòng tải lại trang.",
+      },
+    });
+    expect(updateRepairRequest).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("rejects a note that is too long and echoes it", async () => {
+    const note = "a".repeat(2001);
+
+    await expect(submit(form({ note }))).resolves.toEqual({
+      status: "invalid",
+      fieldErrors: { note: "Ghi chú tối đa 2000 ký tự." },
+      values: { status: "contacted", note },
+    });
+    expect(updateRepairRequest).not.toHaveBeenCalled();
+  });
+
+  it.each(["saved", "unchanged", "not_found"] as const)(
+    "reports %s and refreshes the admin pages",
+    async (outcome) => {
+      vi.mocked(updateRepairRequest).mockResolvedValue(outcome);
+
+      await expect(submit()).resolves.toEqual({ status: outcome });
+
+      expect(revalidatePath).toHaveBeenCalledExactlyOnceWith(
+        "/admin",
+        "layout",
+      );
+    },
+  );
+
+  it("keeps the input on a conflict and refreshes the page", async () => {
+    vi.mocked(updateRepairRequest).mockResolvedValue("conflict");
+
+    await expect(submit()).resolves.toEqual({
+      status: "conflict",
+      values: VALUES,
+    });
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/admin", "layout");
+  });
+
+  it("keeps an emptied note on a conflict", async () => {
+    vi.mocked(updateRepairRequest).mockResolvedValue("conflict");
+
+    await expect(submit(form({ note: "  " }))).resolves.toEqual({
+      status: "conflict",
+      values: { status: "contacted", note: "" },
+    });
+  });
+
+  it("keeps the input on a server error and logs a fixed line only", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(updateRepairRequest).mockRejectedValue(
+      new Error(`query failed: ${VALUES.note}`),
+    );
+
+    await expect(submit()).resolves.toEqual({
+      status: "server_error",
+      values: VALUES,
+    });
+    expect(log.mock.calls).toEqual([["admin: update failed"]]);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});

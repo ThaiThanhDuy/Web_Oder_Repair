@@ -657,3 +657,18 @@ prop, messages per state.
   opens the detail URL, the call button keeps its `tel:` link, pagination, "Xem tất cả" and "Đăng xuất mọi thiết bị"
   work, no console errors. The build ran in the repo, where a local `.env` exists (not opened), so "no `.env`" was not
   verified for T8.
+- T9: addition to the "UpdateForm" UI design: the conflict alert also lists the stored status and note ("Trạng thái
+  đang lưu:", "Ghi chú đang lưu:", "—" if no note; the note box is height-capped). The textarea keeps the admin's input
+  and no other part of the page shows the note, so a note saved elsewhere would otherwise be overwritten unseen. The
+  alerts are in `update-alerts.tsx` (300-line rule / one responsibility); their wrapper takes focus (JS) or `autofocus`
+  (no JS) so the message is in view after a save. `UpdateForm` receives the action as a prop, like `LoginForm`.
+- T9: `revalidatePath` also runs for `not_found`, so a request deleted while open ends on the admin 404 page and the
+  "Yêu cầu không còn tồn tại." alert is only a fallback. A database outage fails in `requireAdmin()` first (admin error
+  page, typed input lost, as designed); `server_error` covers a failure of the update itself. Added `page.test.tsx`.
+- T9 built-server check (port 3419, temporary database `app_t9_check` with a fake row, dropped afterwards; `app_dev`
+  had 0 rows in the three tables before and after). Headless Chrome at 375 px, JS on and off: save (one event),
+  unchanged (`updated_at` same), conflict (nothing written, typed input kept, fresh badge and version, second save
+  wins), cleared note (no event) and a forced database error (input kept, fixed log line) all work. Invalid ids and an
+  unknown uuid answer 404 with the admin page; Postgres statement log shows no request query for invalid ids. No session
+  redirects to login. At 375 and 320 px: no horizontal page scroll, links, buttons, radio chips and textarea >= 44 px,
+  note 16 px. Not checked on a real phone or iOS Safari. The build ran in the repo, so "no `.env`" was not verified.
