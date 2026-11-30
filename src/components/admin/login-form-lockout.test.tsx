@@ -5,11 +5,8 @@ import { LOGIN_LIMITS } from "@/server/admin/login";
 import { LoginForm } from "./login-form";
 
 describe("rate_limited message", () => {
-  // KNOWN BUG: the message says to wait 15 minutes (the per-IP window), but the
-  // same state is returned for the global limit, which lasts up to 60 minutes
-  // (see login-pipeline.test.ts). Once fixed, this test reports "expected to
-  // fail": change `it.fails` to `it`.
-  it.fails("promises no shorter wait than the longest lockout", async () => {
+  // The same state covers the per-IP window and the longer global one.
+  it("promises no shorter wait than the longest lockout", async () => {
     const action = vi
       .fn()
       .mockResolvedValue({ status: "rate_limited", username: "owner" });

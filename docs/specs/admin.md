@@ -397,7 +397,7 @@ border border-line bg-white p-4 shadow-sm`.
   toggle button "Hiện"/"Ẩn" (`aria-pressed`, `aria-controls`, min 44 px). Inputs `min-h-12 w-full rounded-xl border
   border-line px-4 text-base focus:border-brand`. Submit primary full width "Đăng nhập" / pending "Đang đăng nhập…".
   Alert `role="alert"` per state: invalid_credentials "Tên đăng nhập hoặc mật khẩu không đúng."; rate_limited "Có quá
-  nhiều lần đăng nhập sai. Vui lòng thử lại sau 15 phút."; busy "Hệ thống đang bận. Vui lòng thử lại sau vài giây.";
+  nhiều lần đăng nhập sai. Vui lòng thử lại sau, có thể phải chờ tối đa 60 phút."; busy "Hệ thống đang bận. Vui lòng thử lại sau vài giây.";
   unavailable "Tài khoản quản trị chưa được cấu hình trên máy chủ."; server_error "Không đăng nhập được do lỗi máy chủ.
   Vui lòng thử lại.". Under the card: muted "Trang dành riêng cho chủ cửa hàng."
 - **Admin layout** (`src/app/admin/layout.tsx`): `<div className="min-h-dvh bg-surface">{children}</div>`; metadata

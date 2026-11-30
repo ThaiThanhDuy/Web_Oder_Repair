@@ -17,7 +17,8 @@ const PASSWORD_RAW_MAX = ADMIN_LIMITS.passwordMax * NFC_MAX_EXPANSION;
 
 const MESSAGES: Record<Exclude<LoginFormState["status"], "idle">, string> = {
   invalid_credentials: "Tên đăng nhập hoặc mật khẩu không đúng.",
-  rate_limited: "Có quá nhiều lần đăng nhập sai. Vui lòng thử lại sau 15 phút.",
+  rate_limited:
+    "Có quá nhiều lần đăng nhập sai. Vui lòng thử lại sau, có thể phải chờ tối đa 60 phút.",
   busy: "Hệ thống đang bận. Vui lòng thử lại sau vài giây.",
   unavailable: "Tài khoản quản trị chưa được cấu hình trên máy chủ.",
   server_error: "Không đăng nhập được do lỗi máy chủ. Vui lòng thử lại.",
