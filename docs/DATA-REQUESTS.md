@@ -3,6 +3,11 @@
 For staff with shell access to the server. **All query output is personal data: never paste it into
 chats, tickets, email drafts or logs.**
 
+The admin page (`/admin`) lists requests by status and opens one by its id, but it has no search,
+cannot verify identity, and cannot edit customer details or delete a request. Access, correction and
+deletion requests still follow this runbook. A status or internal note change saved in the admin
+counts as an update, so it restarts the 24-month retention period; saving with no change does not.
+
 ## 1. Check identity first
 1. On the incoming call, disclose nothing, not even whether a record exists. Note the number given.
 2. Look it up (sections 2 and 3).

@@ -17,6 +17,7 @@
   network: otherwise Docker's userland proxy forwards IPv6, every IPv6 visitor arrives with the same
   internal address, and they all share one per-IP quota.
 - Firewall: open `80/tcp`, `443/tcp` and `443/udp`. Caddy gets and renews the HTTPS certificate itself.
+- Optional, for the admin login: `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` ([Admin](#admin)).
 - `TRUSTED_PROXY_HOPS` is fixed to `1` in `compose.yaml` (a `.env` value has no effect). Do not change
   it. A CDN or second proxy in front of Caddy is not supported by this setup.
 - Local dev: add the `FORM_TOKEN_SECRET` and `# TRUSTED_PROXY_HOPS=0` lines from `env.example`
@@ -66,7 +67,93 @@
 
 - It trusts the database clock: keep NTP on. A clock far ahead deletes data too early.
 
-## Checking repair requests (until admin ships)
+## Admin
+One account at `/admin`: repair requests by status, one-tap call, status and internal note, status
+history. It is optional. If `ADMIN_USERNAME` or `ADMIN_PASSWORD_HASH` is missing or invalid, only
+the admin is off: the public site, booking and `/api/health` keep working. The login page still
+opens; submitting it shows "Tài khoản quản trị chưa được cấu hình trên máy chủ." and the app log
+names what is wrong, once per start: `admin: disabled (invalid or missing: ...)`.
+
+- `ADMIN_USERNAME`: 3-32 characters from `a-z`, `0-9`, `.`, `_`, `-`. Capital letters and spaces at
+  either end are ignored, here and at login.
+- `ADMIN_PASSWORD_HASH`: printed by the hash command below. The password must be 12-128 characters.
+  The command takes no arguments, needs an interactive terminal, asks twice and shows nothing while
+  you type. The value has no `$`, so it needs no quotes or escaping.
+- **Never** put the password itself in an env file or on a command line. Keep the hash secret too:
+  whoever has it can try to guess the password offline.
+
+### Local setup
+1. Start and migrate the dev database: `npm run db:up`, then `npm run db:migrate`.
+2. Run `npm run --silent admin:hash` and copy **only** the `ADMIN_PASSWORD_HASH=...` line. (Without
+   `--silent`, npm also prints its own header lines.)
+3. Open `.env` in an editor (if there is none, first copy `env.example` to `.env`). Add
+   `ADMIN_USERNAME=<name>` and the copied line.
+4. Restart `npm run dev` and open `http://localhost:3000/admin`.
+
+### Local `npm start` (production mode over plain http)
+- `FORM_TOKEN_SECRET` must be your own value (`openssl rand -hex 32`). Production mode rejects the
+  sample from `env.example`: booking, `/api/health` and admin login then fail.
+- The session cookie is `Secure` here. Chrome and Firefox accept it on `http://localhost` (only
+  Chrome was tested); Safari may not, and login then ends on the login page again. Do not expect it
+  to work on any other `http://` address. Use `npm run dev` (its cookie is not `Secure`) or HTTPS.
+
+### Production setup
+The server must already run a version with the admin: `docker compose up -d --build`
+([Start or update](#start-or-update); it also creates the session table).
+
+1. `docker compose build migrate`
+2. In an interactive terminal (with `ssh host '<command>'`, add `-t`):
+
+       docker compose run --rm --no-deps migrate node scripts/admin-hash.mjs
+
+   Do not add `-T`, pipe or redirect. Copy only the `ADMIN_PASSWORD_HASH=...` line.
+3. Add `ADMIN_USERNAME=<name>` and that line to `.env` next to `compose.yaml`.
+4. `docker compose up -d app` recreates the app with the new values. `docker compose restart app`
+   does **not** read `.env` again. A variable exported in the shell wins over `.env`.
+5. Open `https://$SITE_DOMAIN/admin` and log in.
+
+### Change the password or user name
+Make a new hash (production steps 1-2, or local step 2), replace the line in `.env` (or edit
+`ADMIN_USERNAME`), then run `docker compose up -d app` (local: restart the app). Once the app runs
+with the new values, every earlier session is rejected. No SQL is needed.
+
+### Log out devices without a password change
+- In the admin, bottom of the list page: "Đăng xuất mọi thiết bị" (this device too). The
+  "Đăng xuất" button at the top ends only this device's session.
+- Or on the server, effective from the next request:
+
+      docker compose exec db psql -U app -d app -c "delete from admin_sessions;"        # production
+      docker compose -f compose.dev.yaml exec db psql -U app -d app_dev -c "delete from admin_sessions;"   # dev
+
+- If someone else may know the password, change it: logging devices out does not stop a new login.
+- A database restore can bring back sessions that were ended after the backup date. Run the
+  command above after a restore.
+
+### Disable the admin
+Remove both lines from `.env` (and any exported variables), then `docker compose up -d app`. This
+does not delete sessions: putting the same two lines back makes unexpired ones work again. To end
+them for good, also run the `delete from admin_sessions;` command above.
+
+### Session length
+A login lasts at most 30 days, and ends earlier after 7 days without use. The time of last use is
+saved at most once an hour, so this can happen up to an hour early. Each device logs in separately.
+
+### Lockout (too many failed logins)
+- Only failed logins count: 10 per client address (IPv6: per /64) in 15 minutes, and 400 from all
+  addresses together in 60 minutes. Each period starts at its first counted failure. Without a
+  trusted proxy (local runs), all clients share one per-address quota.
+- Over a limit, new logins (from that address, or from every address for the shared limit) are
+  refused even with the right password, and the app logs `admin: login rate limited`. The page says
+  to retry after 15 minutes; if the shared limit was reached, it can take up to 60.
+- Phones and computers already logged in keep working. A stranger needs about 10 or more addresses
+  within an hour to reach the limit for all addresses.
+- `docker compose restart app` clears the counters at once (the booking rate limits too).
+- At most 2 passwords are checked at the same time; a further attempt shows "Hệ thống đang bận"
+  and can be retried after a few seconds.
+
+### Fallback: list requests with psql
+If the admin cannot be used:
+
     # dev
     docker compose -f compose.dev.yaml exec db psql -U app -d app_dev -c "select created_at, customer_name, phone, service_category, urgency, status from repair_requests order by created_at desc limit 20;"
     # production

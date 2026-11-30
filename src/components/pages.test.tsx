@@ -157,6 +157,30 @@ describe("Privacy policy page", () => {
     );
   });
 
+  it("says who can see the data, in a section before data sharing", () => {
+    render(<PrivacyPolicyPage />);
+    const titles = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent);
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "Ai xem được dữ liệu",
+    });
+    const section = heading.closest("section");
+
+    expect(titles.indexOf("Ai xem được dữ liệu")).toBe(
+      titles.indexOf("Chia sẻ dữ liệu") - 1,
+    );
+    for (const sentence of [
+      "Chỉ người quản lý của Điện Nước 24/7 xem được yêu cầu của bạn, sau khi đăng nhập vào trang quản trị.",
+      "Người quản lý có thể cập nhật trạng thái và thêm ghi chú nội bộ vào yêu cầu;",
+      "lịch sử trạng thái được lưu cùng yêu cầu và bị xóa cùng yêu cầu.",
+      "Ghi chú nội bộ cũng là dữ liệu bạn có thể yêu cầu xem.",
+    ]) {
+      expect(section).toHaveTextContent(sentence);
+    }
+  });
+
   it("states retention, no selling and the hotline for data requests", () => {
     const { container } = render(<PrivacyPolicyPage />);
 

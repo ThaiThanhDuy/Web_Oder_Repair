@@ -665,6 +665,15 @@ prop, messages per state.
 - T9: `revalidatePath` also runs for `not_found`, so a request deleted while open ends on the admin 404 page and the
   "Yêu cầu không còn tồn tại." alert is only a fallback. A database outage fails in `requireAdmin()` first (admin error
   page, typed input lost, as designed); `server_error` covers a failure of the update itself. Added `page.test.tsx`.
+- T10: `docker compose --env-file /dev/null ... config` passes with and without dummy admin values (empty strings
+  without; a stored-form hash arrives unchanged, from the shell and from an env file; only `app` gets them). No container
+  was started, so the `compose run` hash command and `up -d app` steps in `DEPLOY.md` were not executed. The build ran
+  in the repo with a local `.env` (not opened); a build from a copy without it was denied by the permission system, so
+  "no `.env`" is not verified. Docs use `npm run --silent admin:hash`.
+- T10 for the owner / review: (1) the privacy sentence "Chỉ người quản lý … xem được yêu cầu của bạn, sau khi đăng
+  nhập vào trang quản trị" is kept as specified but is broader than the system guarantees: server access (the psql
+  runbooks) and backups also expose requests, and the policy does not say whether technicians receive them. (2) The
+  `rate_limited` message says 15 minutes, but the global limit can last up to 60 (explained in `DEPLOY.md`).
 - T9 built-server check (port 3419, temporary database `app_t9_check` with a fake row, dropped afterwards; `app_dev`
   had 0 rows in the three tables before and after). Headless Chrome at 375 px, JS on and off: save (one event),
   unchanged (`updated_at` same), conflict (nothing written, typed input kept, fresh badge and version, second save

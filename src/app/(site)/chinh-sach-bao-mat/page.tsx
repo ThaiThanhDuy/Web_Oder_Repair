@@ -84,6 +84,16 @@ export default function PrivacyPolicyPage() {
         </p>
       </PolicySection>
 
+      <PolicySection title="Ai xem được dữ liệu">
+        <p>
+          Chỉ người quản lý của {siteConfig.name} xem được yêu cầu của bạn, sau
+          khi đăng nhập vào trang quản trị. Người quản lý có thể cập nhật trạng
+          thái và thêm ghi chú nội bộ vào yêu cầu; lịch sử trạng thái được lưu
+          cùng yêu cầu và bị xóa cùng yêu cầu. Ghi chú nội bộ cũng là dữ liệu
+          bạn có thể yêu cầu xem.
+        </p>
+      </PolicySection>
+
       <PolicySection title="Chia sẻ dữ liệu">
         <p>Chúng tôi không bán dữ liệu cá nhân của bạn.</p>
       </PolicySection>
