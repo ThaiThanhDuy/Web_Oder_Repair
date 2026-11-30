@@ -1,0 +1,8 @@
+{
+	auto_https off
+	admin off
+}
+
+:3000 {
+	respond "xff={header.X-Forwarded-For} host={hostport} proto={header.X-Forwarded-Proto}" 200
+}

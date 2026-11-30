@@ -1,0 +1,22 @@
+# Local proxy smoke test only (npm run smoke:proxy). Never deploy this file.
+name: web-order-repair-smoke
+
+services:
+  # Stands in for the Next app: echoes the headers the real proxy sends upstream.
+  app:
+    image: caddy:2-alpine
+    volumes:
+      - ./scripts/smoke/echo.Caddyfile:/etc/caddy/Caddyfile:ro
+
+  # Same image and Caddyfile as compose.yaml.
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      # Caddy issues the certificate from its internal CA for localhost.
+      SITE_DOMAIN: localhost
+    ports:
+      - "127.0.0.1:8443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - app

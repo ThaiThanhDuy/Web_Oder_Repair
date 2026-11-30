@@ -344,3 +344,8 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
 - Architect: Caddy's XFF default is taken from the official `reverse_proxy` docs ("Defaults": X-Forwarded-* from
   untrusted peers are ignored; `trusted_proxies` opt-in since v2.5). Not run live during design; T5 is the proof
   for the pinned `caddy:2-alpine` image, and step 5 likewise proves the log filter syntax/effect.
+- T5: proven on Caddy v2.11.9, `Caddyfile` unchanged (validates without a `fields` wrapper). Spoofed XFF replaced by
+  the single peer address; the 502 entry keeps `request` {proto, method, host, uri, tls} with no client address or
+  headers. Not run: negative controls against a deliberately broken Caddyfile / compose.yaml (the harness denied the
+  command); assertion code was only checked offline with made-up strings. Follow-up (unverified): the filter removes
+  fields only, so another proxy error type could still put a client address inside a message string.

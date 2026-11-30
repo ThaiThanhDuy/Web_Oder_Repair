@@ -18,7 +18,8 @@
     "db:down": "docker compose -f compose.dev.yaml down",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
-    "db:purge": "node --env-file-if-exists=.env scripts/purge.mjs"
+    "db:purge": "node --env-file-if-exists=.env scripts/purge.mjs",
+    "smoke:proxy": "bash scripts/smoke-proxy.sh"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
