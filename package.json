@@ -2,7 +2,7 @@
   "name": "web-order-repair",
   "private": true,
   "engines": {
-    "node": ">=24"
+    "node": ">=24.7"
   },
   "scripts": {
     "dev": "next dev",
@@ -19,6 +19,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "db:purge": "node --env-file-if-exists=.env scripts/purge.mjs",
+    "admin:hash": "node scripts/admin-hash.mjs",
     "smoke:proxy": "bash scripts/smoke-proxy.sh"
   },
   "dependencies": {

@@ -13,6 +13,7 @@ COPY . .
 RUN npm run build
 
 # Database migration (compose service "migrate") and retention purge ("purge") image.
+# It also runs the admin password hash CLI.
 FROM base AS migrator
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
@@ -20,6 +21,7 @@ RUN npm ci --omit=dev
 COPY drizzle ./drizzle
 COPY scripts/migrate.mjs ./scripts/migrate.mjs
 COPY scripts/purge.mjs scripts/purge-core.mjs ./scripts/
+COPY scripts/admin-hash.mjs scripts/admin-password-core.mjs ./scripts/
 USER node
 CMD ["node", "scripts/migrate.mjs"]
 

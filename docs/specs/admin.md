@@ -583,3 +583,14 @@ prop, messages per state.
 <!-- agents append here: blockers, diagnoses, follow-ups -->
 - Architect: `crypto.argon2` availability was checked only in `@types/node` 26.6.11 (`@since v24.7.0`), not executed;
   the RFC vector value is from memory of RFC 9106 §5.3 — T3 must confirm both (see T3 step 2 and 5).
+- T3: local Node v24.22.2: `crypto.argon2Sync` printed no ExperimentalWarning, and the RFC 9106 §5.3 argon2id vector
+  matches (also covered by the unit test). The RFC text was not available offline; the evidence is that the expected
+  value written in this spec before any execution equals the full 32-byte output.
+- T3: Docker check passed in the `migrator` image (Node v24.22.3, OpenSSL 3.5.9): vector OK, no warning printed,
+  `node scripts/admin-hash.mjs` without a TTY exited 2; `wor-admin-check` removed afterwards. The CLI was also run in a
+  pseudo-terminal (`node` and `npm run --silent admin:hash`): nothing echoed, stdout only the hash line, hash verifies,
+  Ctrl-C exits 130, terminal mode restored.
+- T3 additions: the CLI ignores arrow-key escape sequences and other control characters, rejects if stdin ends or
+  fails, and exits 1 with a fixed line if argon2 is missing or hashing fails; `main(argv, io)` is exported for tests.
+  `package-lock.json` was left untouched, so its root `engines` still says `>=24`.
+- T3 follow-up for T6: no app code imports `src/server/admin/*` yet, so `next build` has not bundled the `.mjs` import.
