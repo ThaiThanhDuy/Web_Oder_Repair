@@ -681,3 +681,21 @@ prop, messages per state.
   unknown uuid answer 404 with the admin page; Postgres statement log shows no request query for invalid ids. No session
   redirects to login. At 375 and 320 px: no horizontal page scroll, links, buttons, radio chips and textarea >= 44 px,
   note 16 px. Not checked on a real phone or iOS Safari. The build ran in the repo, so "no `.env`" was not verified.
+
+## Test plan
+By acceptance criterion (U = unit, I = integration, M = manual). "+" marks cases added by the test-design pass.
+- Dependencies, no-env build, public chrome, RFC vector in image: U existing shell/page/core tests; build and image M.
+- Hash format and CLI: U existing `admin-password-core`, `admin-hash`. Missing config: U `config`, `auth`; M (T6).
+- Login limits: U existing `login*`; + `login-order` (step precedence), + `login-pipeline` (real action: spoofed XFF,
+  window expiry, concurrency overshoot bounded to limit + 1, 60-minute global lockout).
+- `requireAdmin` everywhere: + `auth-boundary` (all pages/actions x no/malformed/dead/unconfigured session and lookup
+  failure, real redirect, no data call; endpoint and `use server` inventory).
+- Sessions: U/I existing `session`, `auth`, `sessions-repo`; + I `admin-flow` (expiry, idle, tag change, logout
+  replay, logout-all, fixation, forged logout and update posts; always rolled back).
+- Redirects, headers: + return-to fields and client token ignored; headers U `next-config`, M (T6).
+- List and ids: U/I existing page, schema and repo tests.
+- Updates and history: I existing repo tests; + U `requests-repo-transaction` (`for update`, rollback when update or
+  event insert fails, no personal data in errors); + I forged extra fields and double submit. No two-connection race.
+- Logs: + all console methods across every login outcome; + `error.test` (error page shows and logs nothing).
+- Known bug (`it.fails` in `login-form-lockout`): the message says 15 minutes; the global lockout lasts up to 60.
+- Phone/no-JS check M (T6, T8, T9); docs and privacy U `pages.test` + review.

@@ -1,0 +1,100 @@
+// The statements updateRepairRequest sends, through real Drizzle over a fake pg
+// client (no DB). The integration tests cannot see the row lock or what happens
+// when the history insert fails half way.
+import { drizzle } from "drizzle-orm/node-postgres";
+import type pg from "pg";
+import { describe, expect, it } from "vitest";
+import * as schema from "@/server/db/schema";
+import { updateRepairRequest } from "./requests-repo";
+
+const ID = "3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c";
+const VERSION = "2026-11-30T07:05:00.123456Z";
+const NOTE = "Khách Nguyễn Văn An 0912345678";
+const input = {
+  id: ID,
+  status: "done" as const,
+  adminNote: NOTE,
+  version: VERSION,
+};
+
+type Kind = "begin" | "select" | "update" | "insert" | "commit" | "rollback";
+
+/** The stored row is (new, null, VERSION). `failOn` makes that step throw. */
+function fakeDb(failOn?: Kind) {
+  const statements: string[] = [];
+  const client = {
+    async query(query: string | { text: string }) {
+      const text = typeof query === "string" ? query : query.text;
+      statements.push(text.toLowerCase());
+      if (failOn && text.toLowerCase().startsWith(failOn)) {
+        // Like pg: the message and detail quote the row.
+        throw Object.assign(new Error(`failing row contains (${NOTE})`), {
+          code: "23514",
+          detail: NOTE,
+        });
+      }
+      return {
+        rows: text.startsWith("select") ? [["new", null, VERSION]] : [],
+      };
+    },
+  };
+  return {
+    db: drizzle(client as unknown as pg.Client, { schema }),
+    statements,
+    kinds: () => statements.map((s) => s.split(" ")[0]),
+  };
+}
+
+describe("updateRepairRequest transaction", () => {
+  it("locks the row, then updates and adds history, then commits", async () => {
+    const { db, statements, kinds } = fakeDb();
+
+    await expect(updateRepairRequest(input, db)).resolves.toBe("saved");
+
+    expect(kinds()).toEqual(["begin", "select", "update", "insert", "commit"]);
+    expect(statements[1]).toMatch(/ for update$/);
+    expect(statements[3]).toContain('insert into "request_status_events"');
+    // Only status, note and the id travel in the UPDATE: no customer column.
+    const assignments = statements[2]!.split(" set ")[1]!.split(" where ")[0]!;
+    expect(assignments).not.toMatch(
+      /customer_name|phone|address|description|consent_at|created_at/,
+    );
+  });
+
+  it.each(["update", "insert"] as const)(
+    "rolls everything back when the %s fails",
+    async (step) => {
+      const { db, kinds } = fakeDb(step);
+
+      await expect(updateRepairRequest(input, db)).rejects.toThrow(
+        "admin: updateRepairRequest failed",
+      );
+
+      expect(kinds().at(-1)).toBe("rollback");
+      expect(kinds()).not.toContain("commit");
+    },
+  );
+
+  it.each(["begin", "select", "update", "insert", "commit"] as const)(
+    "throws no personal data when %s fails",
+    async (step) => {
+      const { db } = fakeDb(step);
+
+      const error = await updateRepairRequest(input, db).then(
+        () => expect.fail("should have failed"),
+        (reason: unknown) => reason as Error,
+      );
+
+      expect(error.message).toBe("admin: updateRepairRequest failed");
+      expect(error).toMatchObject({ code: "23514" });
+      // Everything Next could print for an uncaught error.
+      expect(Object.getOwnPropertyNames(error).sort()).toEqual([
+        "code",
+        "message",
+        "stack",
+      ]);
+      expect(error.stack).not.toContain(NOTE);
+      expect(error.stack).not.toContain(ID);
+    },
+  );
+});
