@@ -1,14 +1,62 @@
+# Fields that hold a client address or the client's headers. "request>..." is the
+# request embedded in error entries; the top-level ones come from TLS (certmagic)
+# and admin entries.
+(log_client_fields) {
+	request>remote_ip delete
+	request>remote_port delete
+	request>client_ip delete
+	request>headers delete
+	remote delete
+	remote_addr delete
+	remote_ip delete
+	remote_port delete
+	client_ip delete
+}
+
 {
-	# Error entries embed the request: drop the client address and headers.
 	# No access log anywhere (no `log` in the site block). No trusted_proxies:
 	# Caddy replaces any client-sent X-Forwarded-For with the peer address.
-	log {
+	#
+	# Client addresses also sit inside Go error text, e.g. "read tcp A->B: i/o
+	# timeout" in `msg` (body read timeout) or in `error` (dropped download).
+	# Caddy cannot filter `msg` and a pattern could miss an address form, so free
+	# text is removed, not rewritten. Check any change with `npm run smoke:proxy`.
+
+	# Every logger not listed in a log below: no message, no error text. This
+	# includes request errors, Go's HTTP server messages and TLS handshakes.
+	log default {
+		exclude http.handlers.reverse_proxy tls.obtain tls.renew tls.issuance tls.cache
+		format filter {
+			wrap json {
+				message_key ""
+			}
+			import log_client_fields
+			msg delete
+			error delete
+			errorVerbose delete
+			errorCauses delete
+		}
+	}
+
+	# The proxy's messages are fixed strings; its error text is not.
+	log proxy {
+		include http.handlers.reverse_proxy
 		format filter {
 			wrap json
-			request>remote_ip delete
-			request>remote_port delete
-			request>client_ip delete
-			request>headers delete
+			import log_client_fields
+			error delete
+			errorVerbose delete
+			errorCauses delete
+		}
+	}
+
+	# Certificate management (Caddy talking to the certificate authority and its
+	# storage). Message and error text stay: they are needed to repair HTTPS.
+	log certificates {
+		include tls.obtain tls.renew tls.issuance tls.cache
+		format filter {
+			wrap json
+			import log_client_fields
 		}
 	}
 }

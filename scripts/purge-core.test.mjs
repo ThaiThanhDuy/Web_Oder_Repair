@@ -160,7 +160,17 @@ describe("safeErrorCode", () => {
     },
   );
 
+  // pg's own timeouts carry no code, only these fixed messages.
   it.each([
+    ["Query read timeout", "CLIENT_QUERY_TIMEOUT"],
+    ["timeout expired", "CONNECT_TIMEOUT"],
+  ])("names pg's client-side %j", (message, code) => {
+    expect(safeErrorCode(new Error(message))).toBe(code);
+  });
+
+  it.each([
+    [new Error("Query read timeout for +84912345678")],
+    [new Error("toString")],
     [{ code: "bad code!" }],
     [{ code: "postgres://app:secret@db/app" }],
     [{ code: "A".repeat(65) }],

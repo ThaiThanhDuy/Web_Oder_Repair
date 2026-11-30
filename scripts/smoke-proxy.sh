@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Local proof of the production proxy setup (needs Docker, no domain, no public certificate):
-# the real Caddyfile replaces a spoofed X-Forwarded-For and logs no client address.
+# the real Caddyfile replaces a spoofed X-Forwarded-For and, for the failures triggered
+# below, logs no client address. Takes a bit over a minute.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -66,41 +67,31 @@ node -e 'process.exit(require("node:net").isIP(process.argv[1]) ? 0 : 1)' "$peer
   fail "X-Forwarded-For is not one IP address"
 [[ $body != *"$SPOOF_1"* && $body != *"$SPOOF_2"* ]] || fail "a spoofed address reached the upstream"
 
-# 5. Error log entries embed the request: they must not keep the client address or headers.
+# 5. Failures on the client connection: their Go error text can hold the client address.
+# "stall-upload" waits for Caddy's 1 minute body read timeout.
+for fault in abort-download acme-probe old-tls stall-upload; do
+  echo "smoke: client fault: $fault"
+  node scripts/smoke/client-faults.mjs "$fault" || fail "client fault $fault did not happen"
+done
+
+# 6. Upstream down: the error entry embeds the request.
 smoke stop app
 status=$(request -H "$SPOOF_HEADER" -o /dev/null -w '%{http_code}' "$URL/smoke-502")
 [[ $status == 502 ]] || fail "expected HTTP 502 with the upstream stopped, got $status"
 
-# The address checks below mean nothing unless the log holds the entry for that request.
-has_502_entry() {
-  node -e '
-    const lines = require("node:fs").readFileSync(0, "utf8").split("\n");
-    const found = lines.some((line) => {
-      try {
-        const entry = JSON.parse(line);
-        return entry.logger === "http.log.error" && entry.status === 502 &&
-          entry.request?.uri === "/smoke-502";
-      } catch {
-        return false;
-      }
-    });
-    process.exit(found ? 0 : 1);
-  ' <<<"$1"
-}
+# 7. The whole log holds no client address and no address field. Waits (exit 3)
+# until every expected entry is there. A failure names cases and fields only.
 deadline=$((SECONDS + 15))
 while true; do
   logs=$(smoke logs --no-color --no-log-prefix caddy 2>&1)
-  has_502_entry "$logs" && break
-  ((SECONDS < deadline)) || fail "the Caddy log has no error entry for the 502 request"
+  result=0
+  report=$(node scripts/smoke/check-logs.mjs "$peer_ip" "$SPOOF_1" "$SPOOF_2" 2>&1 <<<"$logs") ||
+    result=$?
+  ((result == 3 && SECONDS < deadline)) || break
   sleep 1
 done
+echo "$report"
+((result == 0)) || fail "Caddy log check (exit $result)"
 
-# The whole log is searched; a failure names only what was found, not the log line.
-for forbidden in "$peer_ip" "$SPOOF_1" "$SPOOF_2" '"remote_ip"' '"remote_port"' '"client_ip"' '"headers":{'; do
-  if grep -qF -- "$forbidden" <<<"$logs"; then
-    fail "the Caddy log contains $forbidden"
-  fi
-done
-
-# 6.
+# 8.
 echo "smoke: proxy OK"

@@ -41,10 +41,23 @@ describe("purge.mjs transaction", () => {
     expect(cli.stderr).toEqual([]);
     expect(process.exitCode).toBe(0);
     expect(fake.clients).toHaveLength(1);
+  });
+
+  it("connects with a limit on every wait and with TCP keepalive", async () => {
+    await cli.runCli();
+
     expect(fake.clients[0].options).toEqual({
       connectionString: FAKE_URL,
       connectionTimeoutMillis: 10_000,
+      lock_timeout: 10_000,
+      statement_timeout: 60_000,
+      idle_in_transaction_session_timeout: 60_000,
+      query_timeout: 70_000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
     });
+    // A run that closes normally never drops the socket.
+    expect(fake.log).not.toContain("destroy");
   });
 
   it("rolls a dry run back without a delete or a commit", async () => {

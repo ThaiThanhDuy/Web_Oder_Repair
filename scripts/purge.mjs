@@ -16,16 +16,47 @@ const HOUR_MS = 60 * 60 * 1000;
 const NEXT_RUN_MS = 24 * HOUR_MS;
 const RETRY_MS = HOUR_MS;
 
+// Limits, so that a stuck run fails (and --repeat retries) instead of hanging.
+const CLIENT_LIMITS = {
+  connectionTimeoutMillis: 10_000,
+  // Server side: a wait for a lock (55P03) and one statement (57014).
+  lock_timeout: 10_000,
+  statement_timeout: 60_000,
+  // Server side: free the row locks if this client vanishes mid-transaction.
+  idle_in_transaction_session_timeout: 60_000,
+  // Client side, for a server that stops answering. Longer than
+  // statement_timeout, so that a reachable server reports its own code first.
+  query_timeout: 70_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
+};
+/** For the rollback after an error, and for closing the connection. */
+const CLOSE_TIMEOUT_MS = 5_000;
+
+/**
+ * end() waits for the server to hang up, which a half-open connection never
+ * does: after the limit the socket is dropped. A failed close is ignored so that
+ * it cannot replace the outcome of the run.
+ */
+async function close(client) {
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      client.connection.stream.destroy();
+      resolve();
+    }, CLOSE_TIMEOUT_MS);
+  });
+  await Promise.race([client.end().catch(() => {}), deadline]);
+  clearTimeout(timer);
+}
+
 /** One purge in its own connection and transaction. */
 async function runOnce(connectionString, { cutoff, dryRun }) {
   let client;
   let connected = false;
   try {
     // Inside try: a bad URL throws here with the URL attached to the error.
-    client = new pg.Client({
-      connectionString,
-      connectionTimeoutMillis: 10_000,
-    });
+    client = new pg.Client({ connectionString, ...CLIENT_LIMITS });
     // A dropped connection also rejects the pending or next query. Without a
     // listener, node would crash and print the whole error object.
     client.on("error", () => {});
@@ -37,11 +68,16 @@ async function runOnce(connectionString, { cutoff, dryRun }) {
     return result;
   } catch (error) {
     // pg never settles a query on a client that failed to connect.
-    if (connected) await client.query("rollback").catch(() => {});
+    if (connected) {
+      // After a client-side timeout the stuck query still blocks the
+      // connection, so this waits in pg's queue until its own limit.
+      await client
+        .query({ text: "rollback", query_timeout: CLOSE_TIMEOUT_MS })
+        .catch(() => {});
+    }
     throw error;
   } finally {
-    // A failed close must not replace the outcome of the run.
-    await client?.end().catch(() => {});
+    if (client) await close(client);
   }
 }
 

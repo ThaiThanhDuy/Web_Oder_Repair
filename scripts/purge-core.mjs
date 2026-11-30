@@ -123,17 +123,24 @@ export async function purgeExpired(client, { cutoff, dryRun }) {
   return { requests, events: counts.events, cutoff: guard.cutoff };
 }
 
+// pg's client-side timeouts have no code. Their fixed messages are matched as a
+// whole and replaced by our own constant, so a stuck run is recognisable.
+const CLIENT_TIMEOUT_CODES = new Map([
+  ["Query read timeout", "CLIENT_QUERY_TIMEOUT"],
+  ["timeout expired", "CONNECT_TIMEOUT"],
+]);
+
 /**
- * pg/socket code if it is safe to log, else "unknown". Messages are never
- * logged: they can carry secrets or personal data.
+ * pg/socket code if it is safe to log, a constant for pg's client-side timeouts,
+ * else "unknown". Messages are never logged: they can carry secrets or personal
+ * data.
  *
  * @param {unknown} error
  * @returns {string}
  */
 export function safeErrorCode(error) {
-  const code = /** @type {{ code?: unknown } | null | undefined} */ (error)
-    ?.code;
-  return typeof code === "string" && /^[A-Z0-9_]{1,64}$/.test(code)
-    ? code
-    : "unknown";
+  const { code, message } =
+    /** @type {{ code?: unknown; message?: unknown }} */ (error ?? {});
+  if (typeof code === "string" && /^[A-Z0-9_]{1,64}$/.test(code)) return code;
+  return CLIENT_TIMEOUT_CODES.get(String(message)) ?? "unknown";
 }

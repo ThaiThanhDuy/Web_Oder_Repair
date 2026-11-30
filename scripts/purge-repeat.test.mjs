@@ -69,6 +69,22 @@ describe("purge.mjs --repeat", () => {
     },
   );
 
+  it("retries 1 hour after a stuck run whose close also hangs", async () => {
+    fake.failures.delete = new Error("Query read timeout");
+    fake.failures.rollback = new Error("Query read timeout");
+    fake.gates.end = new Promise(() => {});
+    await start();
+    expect(cli.stderr).toEqual([]);
+
+    await advance(5_000);
+
+    expect(fake.log.slice(-2)).toEqual(["destroy", "stderr"]);
+    expect(cli.stderr).toEqual(["purge: failed CLIENT_QUERY_TIMEOUT"]);
+    delete fake.gates.end;
+    await expectNextRunAfter(HOUR);
+    expect(cli.exits).toEqual([]);
+  });
+
   it("stays a dry run on every scheduled run", async () => {
     await start("--dry-run");
     await advance(48 * HOUR);

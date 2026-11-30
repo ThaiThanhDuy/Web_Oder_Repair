@@ -35,6 +35,7 @@ export function createFakePg() {
       fake.log = []; // ordered steps, output lines and exits of all runs
       fake.clients = [];
       fake.params = [];
+      fake.queryTimeouts = []; // [step, ms] of queries with their own limit
       fake.failures = {}; // step -> error to throw
       fake.gates = {}; // step -> promise the step waits for
       fake.allowed = true;
@@ -54,6 +55,9 @@ export function createFakePg() {
       if (fake.failures.construct) throw fake.failures.construct;
       this.options = options;
       this.connected = false;
+      this.connection = {
+        stream: { destroy: () => fake.log.push("destroy") },
+      };
       fake.clients.push(this);
     }
 
@@ -62,7 +66,9 @@ export function createFakePg() {
       this.connected = true;
     }
 
-    async query(text, params) {
+    // Like pg: a statement is a string, or an object with its own settings.
+    async query(statement, params) {
+      const text = typeof statement === "string" ? statement : statement.text;
       const step = stepOf(text);
       // Like pg: a query on a client that never connected does not settle.
       if (!this.connected) {
@@ -70,6 +76,9 @@ export function createFakePg() {
         return new Promise(() => {});
       }
       if (params) fake.params.push(params);
+      if (statement.query_timeout) {
+        fake.queryTimeouts.push([step, statement.query_timeout]);
+      }
       await perform(step);
       if (step === "guard") {
         return { rows: [{ allowed: fake.allowed, cutoff: CUTOFF }] };

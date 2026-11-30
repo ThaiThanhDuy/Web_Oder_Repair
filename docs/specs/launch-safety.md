@@ -35,10 +35,16 @@ what the system does. `scripts/dev.sh`, `npm test` and `npm run build` keep work
   Encrypt rate limits) and `caddy_config:/config`. Caddyfile is bind-mounted read-only; change → `docker compose restart caddy`.
 - Per-IP rate-limit key: IPv4 as is, IPv4-mapped IPv6 as the IPv4, other IPv6 as its `/64` — one IPv6 host usually
   owns a whole /64 (audit SC-01). Only the limiter key changes; `getClientIp` is unchanged.
-- Logs: no `log` directive in the site block (Caddy access logs are off by default). The global default logger uses a
-  `filter` encoder deleting `request>remote_ip`, `request>remote_port`, `request>client_ip`, `request>headers`
-  from every entry (error entries embed the request). Every service gets Docker `json-file` rotation (10 MB x 3) —
-  so the proxy adds no IP retention and the privacy text can say so.
+- Logs: no `log` directive in the site block (Caddy access logs are off by default). Every global logger uses a
+  `filter` encoder deleting the client address and header fields (`request>remote_ip|remote_port|client_ip|headers`,
+  top-level `remote`, `remote_addr`, `remote_ip`, `remote_port`, `client_ip`). Go error text also holds client
+  addresses and Caddy cannot filter `msg`, so free text is removed, not rewritten by regexp (LS-02): the default
+  logger has `message_key ""` and no error text; `http.handlers.reverse_proxy` keeps its fixed messages without error
+  text; only `tls.obtain|renew|issuance|cache` keep both (source reading: no visitor address; not run against a real
+  CA). Every service gets Docker `json-file` rotation (10 MB x 3).
+- Production `db` (LS-03): `log_min_error_statement=panic`, `log_error_verbosity=terse`,
+  `log_parameter_max_length_on_error=0`. The primary error message is still logged and can quote input.
+  `compose.dev.yaml` keeps the defaults.
 - Honest limits (documented in DEPLOY.md, not fixed here): CGNAT / shared Wi-Fi users share one IPv4 and one 5 / 10 min
   quota (they still get the hotline); an attacker with ≥ 10 IPv4 addresses (or many /64s) can still drain the global
   50 / 10 min cap; limits reset on restart. No proxy-level rate limit: Caddy needs a custom build/plugin for it.
@@ -54,6 +60,8 @@ what the system does. `scripts/dev.sh`, `npm test` and `npm run build` keep work
 - Purge = plain ESM `scripts/purge.mjs` (+ `scripts/purge-core.mjs`), only `pg`, run by a long-lived compose service
   `purge` built from the existing `migrator` image stage: runs at start, then every 24 h; after a failure retries in
   1 h — runs in the slim stack, no cron, no new dependency, no code in the Next app.
+- A stuck purge run must fail, not hang (R1): every wait on the database is bounded, the socket is dropped if closing
+  hangs, TCP keepalive is on. Limits are constants, not env.
 - Safety: retention (24) is a constant, not env. An optional `--cutoff=<ISO with offset>` may only be **older** than
   the 24-month floor (else exit 2, nothing deleted); `--repeat` cannot be combined with `--cutoff`. `--dry-run` counts
   inside the transaction and rolls back. Idempotent (a second run deletes 0). Residual risk: a host clock jumped
@@ -66,7 +74,8 @@ what the system does. `scripts/dev.sh`, `npm test` and `npm run build` keep work
 - Data subject requests: runbook `docs/DATA-REQUESTS.md`: identity by **calling back the stored number** and
   confirming request details; `psql` run with `PSQL_HISTORY=/dev/null`, values read with `\prompt` and used as
   `:'var'` (psql literal quoting → no SQL injection; no personal data on the shell command line → no shell history
-  leak); every write inside `begin … commit` with an expected row count.
+  leak); every write inside `begin … commit` with an expected row count. Every live change or deletion by id is also
+  bound to the verified phone (R3); id-only deletion is only for re-applying recorded deletions after a restore.
 - Backups stay manual (`pg_dump`); purge and deletions do not touch existing backups. Docs and policy say exactly that
   and promise no backup retention period (none is implemented).
 - Privacy text stays a SAMPLE requiring legal review (banner kept).
@@ -117,7 +126,8 @@ export function parsePurgeArgs(argv) /* : { dryRun: boolean; repeat: boolean; cu
 /** `client` has query(text, params) (pg Client) and is INSIDE a transaction opened by the caller.
  *  Never begins/commits. Returns counts; deletes nothing when dryRun. */
 export async function purgeExpired(client, { cutoff, dryRun }) /* : Promise<{ requests: number; events: number; cutoff: Date }> */;
-/** pg/socket code if it matches /^[A-Z0-9_]{1,64}$/, else "unknown". */
+/** pg/socket code if it matches /^[A-Z0-9_]{1,64}$/; pg's code-less client timeouts, matched on the whole message:
+ *  "Query read timeout" -> "CLIENT_QUERY_TIMEOUT", "timeout expired" -> "CONNECT_TIMEOUT"; else "unknown". */
 export function safeErrorCode(error) /* : string */;
 ```
 SQL in `purgeExpired`, params always exactly `[RETENTION_MONTHS, cutoff]` (`cutoff` = ISO string or `null`),
@@ -129,8 +139,12 @@ SQL in `purgeExpired`, params always exactly `[RETENTION_MONTHS, cutoff]` (`cuto
 ### `scripts/purge.mjs` (T3, CLI)
 - `DATABASE_URL` missing → `console.error("DATABASE_URL is not set")`, exit 2. `UsageError` → print
   `usage: purge.mjs [--dry-run] [--cutoff=<ISO>] | --repeat`, exit 2.
-- One run: new `pg.Client({ connectionString, connectionTimeoutMillis: 10_000 })` → connect → `begin` →
-  `purgeExpired` → `rollback` if dry run else `commit` → `end`. On error: try `rollback`, `end`.
+- One run: new `pg.Client` → connect → `begin` → `purgeExpired` → `rollback` if dry run else `commit` → `end`.
+  On error: try `rollback`, `end`. Client options besides `connectionString`: `connectionTimeoutMillis: 10_000`,
+  `lock_timeout: 10_000`, `statement_timeout: 60_000`, `idle_in_transaction_session_timeout: 60_000`,
+  `query_timeout: 70_000`, `keepAlive: true`, `keepAliveInitialDelayMillis: 10_000`. The rollback after an error has
+  `query_timeout: 5_000`; if `end()` has not returned after 5 s the socket is destroyed. A timeout on `commit` leaves
+  the outcome unknown (safe: the purge is idempotent).
 - Output (stdout, exactly one line per run):
   `purge: deleted requests=<n> events=<m> cutoff=<ISO>` or `purge: dry run requests=<n> events=<m> cutoff=<ISO>`.
   Errors (stderr): `purge: refused, cutoff is later than the 24-month retention floor` (GuardError, exit 2) or
@@ -140,27 +154,17 @@ SQL in `purgeExpired`, params always exactly `[RETENTION_MONTHS, cutoff]` (`cuto
 - Runs as `main` only when executed directly (`process.argv[1] === fileURLToPath(import.meta.url)`), so tests can import it safely.
 
 ### `Caddyfile` (T4, repo root)
-```
-{
-	# Error entries embed the request: drop the client address and headers.
-	# No access log anywhere (no `log` in the site block). No trusted_proxies:
-	# Caddy replaces any client-sent X-Forwarded-For with the peer address.
-	log {
-		format filter {
-			wrap json
-			request>remote_ip delete
-			request>remote_port delete
-			request>client_ip delete
-			request>headers delete
-		}
-	}
-}
+The file itself is the contract (see "Decisions", Logs). Snippet `log_client_fields` (address and header fields) is
+imported by three global logs, all `format filter` wrapping `json`:
 
-{$SITE_DOMAIN} {
-	reverse_proxy app:3000
-}
-```
-If the pinned Caddy version needs the `fields { … }` wrapper inside `filter`, use it — `caddy validate` in T5 decides.
+| Log | Loggers | `msg` | `error`, `errorVerbose`, `errorCauses` |
+|-----|---------|-------|-----------------------------------------|
+| `default` | all not listed below (also deletes a field named `msg`) | removed (`message_key ""`) | deleted |
+| `proxy` | `include http.handlers.reverse_proxy` | kept (fixed strings) | deleted |
+| `certificates` | `include tls.obtain tls.renew tls.issuance tls.cache` | kept | kept |
+
+`default` must `exclude` exactly the loggers the other two include. Site block: `{$SITE_DOMAIN}` with only
+`reverse_proxy app:3000`.
 
 ### `compose.yaml` (T4) — target shape
 ```yaml
@@ -168,7 +172,8 @@ x-logging: &logging
   driver: json-file
   options: { max-size: "10m", max-file: "3" }
 services:
-  db:      { …unchanged…, logging: *logging, networks: [backend] }
+  db:      { …unchanged…, command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse",
+             "-c", "log_parameter_max_length_on_error=0"], logging: *logging, networks: [backend] }
   migrate: { …unchanged…, logging: *logging, networks: [backend] }
   purge:
     build: { context: ., target: migrator }
@@ -274,9 +279,17 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
    matches `^xff=<one IPv4/IPv6, no comma> host=localhost:8443 proto=https$` and contains neither spoofed address.
    Together with T1 (single-entry XFF + hops 1 → that IP; 6th submit from one IP blocked across phones) this is the
    deterministic proof that a spoofed XFF cannot escape the per-IP limit.
-5. Logs: `stop app`; request again → HTTP 502; `docker compose logs caddy` contains neither the peer IP from step 4
-   nor `203.0.113.66`.
-6. Print `smoke: proxy OK`. Not part of `npm test` (needs Docker).
+5. Client faults (`scripts/smoke/client-faults.mjs`): `abort-download` (drop `/smoke-abort`, a large file, halfway;
+   HTTP/1.1), `acme-probe` (ALPN `acme-tls/1`), `old-tls` (TLS 1.1, refused), `stall-upload` (24 partial uploads to
+   `/smoke-upload`, then silence until Caddy's 1 min body read timeout; at least one 504 — inside Caddy the timeout
+   races request cancellation, which answers 499 and logs nothing). The echo server sets `read_body_idle 5m` so that
+   its own timeout cannot race the proxy's.
+6. `stop app`; request again → HTTP 502.
+7. `scripts/smoke/check-logs.mjs` on `docker compose logs caddy`: the entries for the abort, the 504, the ACME probe
+   and the 502 exist and keep their debugging fields; no line contains the peer IP from step 4 or a spoofed address;
+   no address or header field; no `msg`/error text on `http.log.error`, `http.stdlib`, `tls`; no error text on
+   `http.handlers.reverse_proxy`.
+8. Print `smoke: proxy OK`. Not part of `npm test` (needs Docker).
 
 ### T6 — Privacy text and ops docs
 1. Privacy page (keep the sample notice, sections and layout). Exact Vietnamese:
@@ -293,7 +306,7 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
      Việc sửa thông tin được tính là một lần cập nhật yêu cầu."
    `pages.test.tsx`: replace the old "24 tháng sau khi yêu cầu hoàn tất" assertion with "kể từ lần cập nhật gần
    nhất", "xóa hẳn", "bản sao lưu", "gọi lại đúng số điện thoại", "không ghi nhật ký truy cập"; assert the old phrase is gone.
-2. `docs/DEPLOY.md` (≤ ~90 lines): Configure — `SITE_DOMAIN` (required, hostname only, A record, no AAAA unless
+2. `docs/DEPLOY.md` (≤ ~120 lines): Configure — `SITE_DOMAIN` (required, hostname only, A record, no AAAA unless
    Docker IPv6 is set up and why, ports 80/443 tcp + 443 udp open, must equal the host of `siteConfig.url`);
    `TRUSTED_PROXY_HOPS` fixed to 1 in `compose.yaml`, do not change; `APP_PORT` gone. Start — health:
    `curl -fsS https://$SITE_DOMAIN/api/health` and `docker compose ps` (app healthy); app port is not published, the
@@ -302,20 +315,26 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
    shared IPs, distributed attackers vs global cap, restart reset, host root can reach the app's bridge IP).
    Retention — `purge` service runs at start and daily, `docker compose logs purge` shows counts only; dry run
    `docker compose run --rm purge node scripts/purge.mjs --dry-run`; dev `npm run db:purge -- --dry-run`.
-   Logs — json-file rotation 10 MB x 3 per service; no access log; Caddy error entries without IP/headers; app and
-   purge log no personal data. Backup — manual only, nothing deletes backups automatically, purge/deletions do not
+   Logs — json-file rotation 10 MB x 3 per service; no access log; what each Caddy logger keeps, what the smoke test
+   proved and what it did not; app and purge log no personal data; the `db` settings and what the `db` log can still
+   quote. Backup — manual only, nothing deletes backups automatically, purge/deletions do not
    change existing backups; store encrypted off-server; after a restore run `docker compose restart purge` and
    re-apply deletions made after the backup date (by request id, see DATA-REQUESTS.md). Link to DATA-REQUESTS.md.
-3. `docs/DATA-REQUESTS.md` (new, ≤ ~70 lines, English): identity check (do not disclose anything on the inbound
+3. `docs/DATA-REQUESTS.md` (new, ≤ ~110 lines, English): identity check (do not disclose anything on the inbound
    call; look up the number; hang up and call back the **stored** number, never one the caller dictates; confirm
    name and rough address/date; rows whose name/address is not the caller's are not read out, only deleted on
    request); session: `docker compose exec -e PSQL_HISTORY=/dev/null db psql -U app -d app`, then
    `\prompt 'Phone (E.164, e.g. +84912345678): ' phone`; access query (all columns of `repair_requests` incl.
    `admin_note`, `where phone = :'phone' order by created_at`); correction (`\prompt` request id and new value;
    `begin; update repair_requests set <column> = :'new_value' where id = :'rid' and phone = :'phone';` expect
-   `UPDATE 1` then `commit;` else `rollback;`; a new phone must be E.164 `+84…`); deletion (`begin; delete from
-   repair_requests where phone = :'phone';` expect `DELETE n` = rows from access, then `commit;` else `rollback;`;
-   events cascade); after any error inside `begin` type `rollback;`. Why it is safe: `:'var'` is quoted by psql as a
+   `UPDATE 1` then `commit;` else `rollback;`; a new phone must be E.164 `+84…`); erase one optional field
+   (`preferred_time`, `description`, `admin_note` only: `set <column> = null where id = :'rid' and phone = :'phone'`,
+   expect `UPDATE 1`); deletion of all rows of the number (`begin; delete from repair_requests where phone = :'phone';`
+   expect `DELETE n` = rows from access, then `commit;` else `rollback;`; tell the caller which rows go; events
+   cascade); one live request (`where id = :'rid' and phone = :'phone'`, expect `DELETE 1`); separately, id-only
+   delete only for re-applying a recorded deletion after a backup restore; the identity section says every live write
+   is bound to the called-back number; the errors section says what the `db` log can still quote; after any error
+   inside `begin` type `rollback;`. Why it is safe: `:'var'` is quoted by psql as a
    literal; the shell command holds no personal data; psql history off. Record offline: date, request type, row
    count and deleted request ids (UUIDs only, needed after a backup restore; never phone/name); tell the person
    that older backups may still hold the data until deleted. Output is personal data: never paste it anywhere.
@@ -325,7 +344,7 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
 - [ ] `package.json` dependency lists and lockfile unchanged; `scripts/dev.sh` and `compose.dev.yaml` unchanged.
 - [ ] `npm run lint`, `typecheck`, `npm test`, `npm run build` pass with no `.env` and no DB; `npm test` runs `scripts/purge-core.test.mjs`.
 - [ ] `docker compose config` (dummy env) shows: `app` without `ports`, `TRUSTED_PROXY_HOPS: "1"`, only `caddy` publishes ports (80, 443/tcp, 443/udp), `backend` internal, `db` not on `edge`; without `SITE_DOMAIN` it fails with "SITE_DOMAIN is required".
-- [ ] `npm run smoke:proxy` passes: spoofed XFF replaced by one peer address, `Host` and `proto=https` preserved, Caddyfile validates, Caddy log after a 502 contains no client IP.
+- [ ] `npm run smoke:proxy` passes: spoofed XFF replaced by one peer address, `Host` and `proto=https` preserved, Caddyfile validates, Caddy log after the T5 client faults and a 502 contains no client IP.
 - [ ] `rateLimitIpKey` examples pass; 6th valid submit from one IP (distinct phones) is `rate_limited`; one /64 shares a quota.
 - [ ] After `npm run db:migrate` (twice OK): trigger bumps `updated_at` on real changes and manual backdating, not on no-op updates; index `repair_requests_updated_at_idx` exists.
 - [ ] Purge integration tests pass inside rolled-back transactions; dry run deletes nothing; second run deletes 0; later-than-floor cutoff exits 2 deleting nothing; output lines contain only counts and the cutoff.
@@ -363,6 +382,31 @@ so the real Caddyfile proxies to the echo. `scripts/smoke-proxy.sh` (`set -euo p
 - T6: gap for later: the offline record holds deleted ids only, so corrections lost in a backup restore cannot be
   re-applied from it (DEPLOY.md says so).
 
+- Fix LS-02 (2026-11-30). Supersedes the "unverified risk" notes above. Reproduced with the extended smoke test on the
+  unchanged Caddyfile (Caddy v2.11.9, one IPv4 peer), client address in: `error` (dropped HTTP/1.1 download), `msg`
+  (stalled upload, 504), `remote_addr` (ACME TLS-ALPN probe, any visitor can send it). No client address: the 502; a
+  refused TLS 1.1 handshake (no entry: Go's handshake errors are DEBUG on `http.stdlib`; only its panic message is
+  ERROR). Seen in exploratory runs only: HTTP/2 download abort (`client disconnected`), upload closed early (upstream
+  addresses only), upload reset over HTTP/1.1 or HTTP/2 and a non-TLS payload (no entry). After the fix the smoke test
+  passes. Not run live: IPv6, HTTP/3, the `http.stdlib` panic message, certificate issuance against a real CA.
+  Limits: certificate loggers keep free text (source reading only); Go standard `log` output bypasses the filters
+  (source reading; no Caddyfile option for the sink logger). The privacy sentence is unchanged.
+- Fix R1: besides the unit tests, run with real `pg`: `--dry-run` against the dev DB while another session held
+  `lock table repair_requests in exclusive mode` (rolled back) -> `purge: failed 55P03`, exit 1, about 10 s;
+  `--dry-run` against a local TCP stub that finishes the handshake, then neither answers nor closes (not a database)
+  -> `purge: failed CLIENT_QUERY_TIMEOUT`, exit 1, 75 s. Not run: real network loss, keepalive probes, a real
+  `statement_timeout` or idle-in-transaction timeout.
+- Fix R2/R3: the runbook commands were typed into interactive psql on the dev DB with 3 fake rows, then removed (0
+  rows before and after): 20 checks passed, including `UPDATE 0` / `DELETE 0` for another number's id. A first run of
+  the test driver, which also created its rows through the pty, reported `DELETE 3` where 1 was expected and left one
+  fake row (removed by id and phone); its cause was not established. The rerun created rows with fixed ids over a
+  separate psql, checked that 3 existed, and got `DELETE 1`. LS-07 is only partly addressed: writes are bound to the
+  phone; the knowledge check (name and rough address or date) is unchanged. A restore does not re-apply field erasures.
+- Fix LS-03: a throwaway `postgres:18-alpine` (18.7) with the `db` command read from `compose.yaml`, real migrations,
+  fake data: no STATEMENT/DETAIL/CONTEXT/HINT/QUERY line; unique, check, not-null, too-long (also with bind values):
+  no value. Value still logged in the primary message: invalid enum, uuid (also as bind value), timestamp,
+  unterminated quote, syntax error, unquoted value. The full production stack was not started.
+
 ## Test plan
 
 Per acceptance criterion, in the order listed above (AC1-AC10):
@@ -376,12 +420,21 @@ Per acceptance criterion, in the order listed above (AC1-AC10):
     failure at connect/begin/guard/count/delete/commit/rollback/end; code-only logs; no client on bad argv or no URL.
   - Schedule, unit `purge-repeat.test.mjs` (fake timers): 24 h / 1 h boundaries, recovery, no overlap, dry run
     persists; SIGTERM/SIGINT idle, mid-run, mid-failure, repeated. Real child: `--dry-run`, closed port, signals.
+  - Stuck runs (R1), same fake, `purge-timeouts.test.mjs` (client options in `purge.test.mjs`): lock, statement, client query and connect timeouts give their code;
+    own limit on the rollback; `end()` that never returns -> socket destroyed after 5 s; 1 h retry after it.
   - Not covered: a real committed purge (forbidden against a DB); a commit whose reply is lost.
 - AC8 dev rows unchanged: manual before/after count and max `updated_at` around `test:integration`.
 - AC9 privacy text: `pages.test.tsx`. AC10 docs and `APP_PORT`: review and grep.
 
 ### Final review (2026-11-30)
 - reviewer: approved, no blockers/majors, 7 minors. Most relevant, still open: (R1) `purge.mjs` has no query/lock timeout, so a hung run silently stops retention; (R2) DATA-REQUESTS.md cannot erase a single optional field; (R3) delete-by-id is not bound to the phone number.
+- Fixed after this review (see notes above): R1, R2, R3; LS-02 (within the stated limits); LS-03 partly (primary error
+  messages and log age remain). The two lines below describe the state at review time.
 - security-auditor: 0 critical, 0 high, 1 medium, 8 low. SC-01 partly fixed, SC-02 fixed with low residuals. See `docs/security/audit-2026-11-30-launch-safety.md`. Open: LS-01 (medium, about 10 IPs can drain the global cap), LS-02 (Caddy `error` message can contain the client IP, so the privacy sentence is misleading), LS-03 (db log values), LS-04 (real client IP not verified on the VPS), LS-05..LS-09.
 - Orchestrator: `npm run db:migrate` + `npm run test:integration` 18/18 on the final code; dev DB had 0 rows before and after.
 - Not verified: full production stack never started; no real VPS/domain/certificate; mutation checks for the purge tests and smoke script (commands were denied by permissions); build with no `.env` file on disk.
+
+### Follow-up fixes (2026-11-30)
+- Fixed: LS-02 (free text removed from request-path Caddy logs), R1 (bounded purge timeouts), R2 and R3 (runbook). LS-03 is only partly fixed: the primary Postgres ERROR message can still quote a typed value, and db log age is not bounded.
+- Orchestrator verification on the final code: verifier lint/typecheck/build and 416/416 tests; `npm run test:integration` 18/18 (0 rows before and after; every CLI call in the integration test adds `--dry-run`); `npm run smoke:proxy` passed.
+- Not separately reviewed by reviewer or security-auditor. One unexplained `DELETE 3` was reported during a scripted runbook trial; a delete by primary key cannot match 3 rows, so it was probably misread driver output (not proven).

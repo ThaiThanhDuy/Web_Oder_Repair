@@ -1,8 +1,29 @@
 {
 	auto_https off
 	admin off
+	servers {
+		timeouts {
+			# Longer than the real proxy's 1 minute default: the proxy's body read
+			# timeout must fire first, not race this server's own.
+			read_body_idle 5m
+		}
+	}
 }
 
 :3000 {
-	respond "xff={header.X-Forwarded-For} host={hostport} proto={header.X-Forwarded-Proto}" 200
+	# A large response (the Caddy binary, tens of MB) that a client can drop halfway.
+	handle /smoke-abort {
+		rewrite * /caddy
+		root * /usr/bin
+		file_server
+	}
+
+	# Reads the whole request body before answering.
+	handle /smoke-upload {
+		respond "{http.request.body}" 200
+	}
+
+	handle {
+		respond "xff={header.X-Forwarded-For} host={hostport} proto={header.X-Forwarded-Proto}" 200
+	}
 }
