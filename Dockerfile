@@ -12,13 +12,14 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-# One-shot database migration image (compose service "migrate").
+# Database migration (compose service "migrate") and retention purge ("purge") image.
 FROM base AS migrator
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY drizzle ./drizzle
 COPY scripts/migrate.mjs ./scripts/migrate.mjs
+COPY scripts/purge.mjs scripts/purge-core.mjs ./scripts/
 USER node
 CMD ["node", "scripts/migrate.mjs"]
 

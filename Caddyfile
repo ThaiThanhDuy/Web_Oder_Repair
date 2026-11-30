@@ -1,0 +1,18 @@
+{
+	# Error entries embed the request: drop the client address and headers.
+	# No access log anywhere (no `log` in the site block). No trusted_proxies:
+	# Caddy replaces any client-sent X-Forwarded-For with the peer address.
+	log {
+		format filter {
+			wrap json
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers delete
+		}
+	}
+}
+
+{$SITE_DOMAIN} {
+	reverse_proxy app:3000
+}
