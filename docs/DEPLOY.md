@@ -44,14 +44,37 @@
 - After editing `Caddyfile`: `docker compose restart caddy`. After changing `SITE_DOMAIN`:
   `docker compose up -d`.
 - Local proof, no domain needed (needs Docker, Node and port 8443; a bit over a minute):
-  `npm run smoke:proxy` checks that a spoofed `X-Forwarded-For` is replaced and that the Caddy log
-  holds no client address after the failures listed under Logs. Run it after every `Caddyfile`
-  change or Caddy image update (`caddy:2-alpine` is a floating tag).
+  `npm run smoke:proxy` checks that a spoofed `X-Forwarded-For` is replaced, that the
+  [HSTS](#https-only-hsts) header is sent and that the Caddy log holds no client address after the
+  failures listed under Logs. Run it after every `Caddyfile` change or Caddy image update
+  (`caddy:2-alpine` is a floating tag).
 - Limits of the booking rate limit (per IP, IPv6 per /64: 5 per 10 min; all visitors: 50 per 10 min):
   - Users behind CGNAT or shared Wi-Fi share one quota (the hotline is still shown).
   - An attacker with 10 or more IPv4 addresses (or many /64s) can still use up the global cap.
   - Counters are in memory and reset when the app restarts.
   - Processes on the host itself (e.g. host root) can reach the app's bridge IP, bypassing Caddy.
+
+### HTTPS only (HSTS)
+Caddy sends `Strict-Transport-Security: max-age=31536000` with the site's HTTPS responses.
+On a server that is already running, apply it with `docker compose restart caddy`, then check:
+`curl -sI https://$SITE_DOMAIN/ | grep -i strict-transport-security`.
+
+- **This is a one-year commitment.** A browser that has received the header over HTTPS with a
+  trusted certificate will insist on HTTPS for this domain for a year; each later response starts
+  the year again. It turns `http://` into `https://` by itself, and if the certificate is expired or
+  invalid it shows an error the visitor **cannot click through**. Until HTTPS works again, those
+  visitors (the owner too) cannot open the site. So keep ports 80 and 443 open, keep `caddy_data`
+  and check `docker compose logs caddy` for certificate errors.
+- Removing the line from `Caddyfile` or going back to plain http does **not** undo it. To end it,
+  send `max-age=0` instead, over working HTTPS: each browser forgets only when it next gets that
+  response, so keep HTTPS running for up to a year after the change.
+- Only the exact host name in `SITE_DOMAIN` is covered. There is no `includeSubDomains`, so
+  subdomains are not affected.
+- There is no `preload`: a browser that has never received the header (or whose year has ended) is
+  not protected on a first `http://` visit.
+- No `Content-Security-Policy` is sent.
+- Tested only locally (`npm run smoke:proxy`: one proxied HTTP 200, Caddy's internal certificate).
+  Not tested: a real domain and certificate, the port 80 redirect and Caddy's own error responses.
 
 ## Retention (24 months)
 - `purge` hard-deletes requests not updated for 24 months (any status) with their status history.
@@ -144,7 +167,7 @@ saved at most once an hour, so this can happen up to an hour early. Each device 
   trusted proxy (local runs), all clients share one per-address quota.
 - Over a limit, new logins (from that address, or from every address for the shared limit) are
   refused even with the right password, and the app logs `admin: login rate limited`. The page says
-  to retry after 15 minutes; if the shared limit was reached, it can take up to 60.
+  the wait can be up to 60 minutes (the per-address limit alone lasts at most 15).
 - Phones and computers already logged in keep working. A stranger needs about 10 or more addresses
   within an hour to reach the limit for all addresses.
 - `docker compose restart app` clears the counters at once (the booking rate limits too).

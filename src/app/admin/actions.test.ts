@@ -1,13 +1,12 @@
+// The session check lives in endAdminSession(): see auth.test.ts, and
+// auth-boundary.test.ts for these actions against the real auth module.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirect } from "next/navigation";
-import { endAdminSession, requireAdmin } from "@/server/admin/auth";
+import { endAdminSession } from "@/server/admin/auth";
 import { logoutAction, logoutAllAction } from "./actions";
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/server/admin/auth", () => ({
-  requireAdmin: vi.fn(),
-  endAdminSession: vi.fn(),
-}));
+vi.mock("@/server/admin/auth", () => ({ endAdminSession: vi.fn() }));
 
 describe.each([
   ["logoutAction", logoutAction, "current"],
@@ -20,16 +19,18 @@ describe.each([
   it(`ends the ${scope} session scope, then redirects`, async () => {
     await action();
 
-    expect(requireAdmin).toHaveBeenCalledBefore(vi.mocked(endAdminSession));
     expect(endAdminSession).toHaveBeenCalledExactlyOnceWith(scope);
+    expect(endAdminSession).toHaveBeenCalledBefore(vi.mocked(redirect));
     expect(redirect).toHaveBeenCalledExactlyOnceWith("/admin/dang-nhap");
   });
 
-  it("ends nothing without a session", async () => {
-    vi.mocked(requireAdmin).mockRejectedValue(new Error("redirect:login"));
+  it("does not claim a logout that failed", async () => {
+    vi.mocked(endAdminSession).mockRejectedValue(
+      new Error("admin: deleteSession failed"),
+    );
 
-    await expect(action()).rejects.toThrow("redirect:login");
+    await expect(action()).rejects.toThrow("admin: deleteSession failed");
 
-    expect(endAdminSession).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
   });
 });

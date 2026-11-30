@@ -7,7 +7,7 @@
 <!-- T1 ✅ · T2 🔄 · T3 ⏳ -->
 
 ## Blockers
-Before launch (see specs/launch-safety.md "Final review" and "Follow-up fixes"): LS-04 check on the VPS, LS-01 (SC-01 only partly fixed), LS-03 remainder, admin AD-02 (privacy wording) and AD-04 (HSTS), real business info, legal review of the privacy text.
+Before launch (see specs/launch-safety.md "Final review" and "Follow-up fixes"): LS-04 check on the VPS, LS-01 (SC-01 only partly fixed), LS-03 remainder, admin AD-02 (privacy wording), real business info, legal review of the privacy text.
 
 ## Done features
 <!-- YYYY-MM-DD — feature — spec path -->

@@ -12,7 +12,8 @@ import {
 } from "./sessions-repo";
 
 // There is no layout or proxy check: every admin page and Server Action calls
-// requireAdmin() itself. Repository errors arrive already stripped to a code.
+// requireAdmin() itself. The exception is logout, where endAdminSession() does
+// the check. Repository errors arrive already stripped to a code.
 
 const LOGIN_PATH = "/admin/dang-nhap";
 
@@ -61,19 +62,22 @@ export async function startAdminSession(token: string): Promise<void> {
   (await cookies()).set(name, token, options);
 }
 
-/** Server Actions only. */
+/**
+ * Server Actions only; safe for any caller. Rows are deleted only for a live
+ * session. Without one (dead or missing) the table is not written and only the
+ * cookie is cleared. If the session lookup fails, nothing changes.
+ */
 export async function endAdminSession(scope: "current" | "all"): Promise<void> {
-  const jar = await cookies();
-  if (scope === "all") {
-    await deleteAllSessions();
-  } else {
-    const tokenHash = readTokenHash(jar);
-    if (tokenHash !== null) await deleteSession(tokenHash);
+  // The only thing that may authorise a delete: never trust the cookie alone.
+  const session = await getAdminSession();
+  if (session) {
+    if (scope === "all") await deleteAllSessions();
+    else await deleteSession(session.tokenHash);
   }
 
   // Not delete(name): that omits Secure, and a browser ignores any Set-Cookie
   // for a `__Host-` name without it, so the cookie would survive logout.
   const { name, options } = sessionCookie(process.env.NODE_ENV);
   const { httpOnly, secure, sameSite, path } = options;
-  jar.delete({ name, httpOnly, secure, sameSite, path });
+  (await cookies()).delete({ name, httpOnly, secure, sameSite, path });
 }

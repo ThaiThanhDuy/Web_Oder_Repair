@@ -1,8 +1,7 @@
 // Every admin entry point against the REAL auth module and the real
 // redirect(). Only the edges are faked (cookie jar, config, DB functions), so
-// these fail if a handler forgets requireAdmin() or runs anything before it.
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+// these fail if a handler forgets its session check or runs anything before it.
+// entry-inventory.test.ts lists the entry points that must be covered here.
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,14 +13,15 @@ import {
   listRepairRequests,
   updateRepairRequest,
 } from "@/server/admin/requests-repo";
+import { hashSessionToken } from "@/server/admin/session";
 import {
   createSessionRow,
   deleteAllSessions,
   deleteSession,
   findValidSession,
 } from "@/server/admin/sessions-repo";
+import UnknownPage from "./[...rest]/page";
 import * as logoutActions from "./actions";
-import * as loginActions from "./dang-nhap/actions";
 import LoginPage from "./dang-nhap/page";
 import ListPage from "./page";
 import * as updateActions from "./yeu-cau/[id]/actions";
@@ -109,7 +109,17 @@ const ENTRY_POINTS: [string, () => Promise<unknown>][] = [
     () =>
       updateActions.updateRequestAction(UPDATE_INITIAL_STATE, new FormData()),
   ],
+  // Login, not a 404: a stranger must not learn which admin URLs exist.
+  ["an unknown admin URL", () => UnknownPage()],
+];
+
+// No requireAdmin() here: a stranger's logout still clears its own cookie.
+const LOGOUTS: [string, () => Promise<unknown>][] = [
   ["logoutAction", () => callWith(logoutActions.logoutAction)],
+  [
+    "logoutAction with forged arguments",
+    () => callWith(logoutActions.logoutAction, "all", updateForm()),
+  ],
   ["logoutAllAction", () => callWith(logoutActions.logoutAllAction)],
   [
     "logoutAllAction with forged arguments",
@@ -121,6 +131,11 @@ const ENTRY_POINTS: [string, () => Promise<unknown>][] = [
       ),
   ],
 ];
+
+// The real redirect() error; the digest carries the target.
+const TO_LOGIN = {
+  digest: expect.stringMatching(/^NEXT_REDIRECT;[a-z]+;\/admin\/dang-nhap;/),
+};
 
 const STRANGERS: [string, () => void, boolean][] = [
   ["no cookie", () => {}, false],
@@ -154,7 +169,6 @@ function expectNoDataAccess(): void {
   }
   expect(revalidatePath).not.toHaveBeenCalled();
   expect(jar.set).not.toHaveBeenCalled();
-  expect(jar.delete).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
@@ -185,22 +199,63 @@ describe.each(STRANGERS)(
       async (_name, enter) => {
         arrange();
 
-        // The real redirect() error; the digest carries the target.
-        await expect(enter()).rejects.toMatchObject({
-          digest: expect.stringMatching(
-            /^NEXT_REDIRECT;[a-z]+;\/admin\/dang-nhap;/,
-          ),
-        });
+        await expect(enter()).rejects.toMatchObject(TO_LOGIN);
 
         expect(findValidSession).toHaveBeenCalledTimes(looksUpSession ? 1 : 0);
         expectNoDataAccess();
+        expect(jar.delete).not.toHaveBeenCalled();
+      },
+    );
+
+    // In particular logoutAll must not delete anyone's session row.
+    it.each(LOGOUTS)(
+      "gets only the cookie cleared by %s",
+      async (_name, enter) => {
+        arrange();
+
+        await expect(enter()).rejects.toMatchObject(TO_LOGIN);
+
+        expect(findValidSession).toHaveBeenCalledTimes(looksUpSession ? 1 : 0);
+        expectNoDataAccess();
+        expect(jar.delete).toHaveBeenCalledExactlyOnceWith({
+          name: "admin_session",
+          httpOnly: true,
+          secure: false,
+          sameSite: "lax",
+          path: "/",
+        });
       },
     );
   },
 );
 
+// So that the checks above cannot pass because logout never deletes anything.
+describe("logout with a live session", () => {
+  beforeEach(() => {
+    sendCookie(TOKEN);
+    vi.mocked(findValidSession).mockResolvedValue(true);
+  });
+
+  it("deletes only its own row from logoutAction", async () => {
+    await expect(logoutActions.logoutAction()).rejects.toMatchObject(TO_LOGIN);
+
+    expect(deleteSession).toHaveBeenCalledExactlyOnceWith(
+      hashSessionToken(TOKEN),
+    );
+    expect(deleteAllSessions).not.toHaveBeenCalled();
+  });
+
+  it("deletes every row from logoutAllAction", async () => {
+    await expect(logoutActions.logoutAllAction()).rejects.toMatchObject(
+      TO_LOGIN,
+    );
+
+    expect(deleteAllSessions).toHaveBeenCalledOnce();
+  });
+});
+
 describe("when the session lookup fails", () => {
-  it.each(ENTRY_POINTS)(
+  it.each([...ENTRY_POINTS, ...LOGOUTS])(
     "%s fails closed with no data access",
     async (_name, enter) => {
       sendCookie(TOKEN);
@@ -211,6 +266,7 @@ describe("when the session lookup fails", () => {
       await expect(enter()).rejects.toThrow("admin: findValidSession failed");
 
       expectNoDataAccess();
+      expect(jar.delete).not.toHaveBeenCalled();
     },
   );
 });
@@ -224,6 +280,7 @@ describe("the login page", () => {
       digest: expect.stringMatching(/^NEXT_REDIRECT;[a-z]+;\/admin;/),
     });
     expectNoDataAccess();
+    expect(jar.delete).not.toHaveBeenCalled();
   });
 
   it.each(STRANGERS)("renders for a stranger with %s", async (_w, arrange) => {
@@ -231,60 +288,6 @@ describe("the login page", () => {
 
     await expect(LoginPage()).resolves.toBeTruthy();
     expectNoDataAccess();
-  });
-});
-
-// A new page or Server Action must be added above before these pass again.
-describe("admin entry point inventory", () => {
-  const SRC = fileURLToPath(new URL("../..", import.meta.url));
-  const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.(ts|tsx)$/.test(file) && !/\.test\./.test(file))
-    .sort();
-  const adminRoutes = sources.filter((file) => file.startsWith("app/admin/"));
-
-  it("has exactly these route files, and no route handler", () => {
-    expect(adminRoutes).toEqual([
-      "app/admin/actions.ts",
-      "app/admin/dang-nhap/actions.ts",
-      "app/admin/dang-nhap/page.tsx",
-      "app/admin/error.tsx",
-      "app/admin/layout.tsx",
-      "app/admin/not-found.tsx",
-      "app/admin/page.tsx",
-      "app/admin/yeu-cau/[id]/actions.ts",
-      "app/admin/yeu-cau/[id]/page.tsx",
-    ]);
-  });
-
-  // A directive in src/server/admin would publish e.g. startAdminSession or a
-  // repository function as an endpoint without any session check.
-  it("declares 'use server' only in the known action files", () => {
-    const withDirective = sources.filter((file) =>
-      /^\s*["']use server["']/m.test(readFileSync(`${SRC}/${file}`, "utf8")),
-    );
-
-    expect(withDirective).toEqual([
-      "app/(site)/dat-lich/actions.ts",
-      "app/admin/actions.ts",
-      "app/admin/dang-nhap/actions.ts",
-      "app/admin/yeu-cau/[id]/actions.ts",
-    ]);
-  });
-
-  it("exports exactly these admin Server Actions", () => {
-    expect(Object.keys(logoutActions).sort()).toEqual([
-      "logoutAction",
-      "logoutAllAction",
-    ]);
-    expect(Object.keys(loginActions)).toEqual(["loginAction"]);
-    expect(Object.keys(updateActions)).toEqual(["updateRequestAction"]);
-  });
-
-  it("reads no data in the layout, error or not-found files", () => {
-    for (const file of ["layout.tsx", "error.tsx", "not-found.tsx"]) {
-      expect(readFileSync(`${SRC}/app/admin/${file}`, "utf8")).not.toMatch(
-        /@\/server\//,
-      );
-    }
+    expect(jar.delete).not.toHaveBeenCalled();
   });
 });

@@ -195,6 +195,56 @@ describe("endAdminSession", () => {
     path: "/",
   };
 
+  const DEAD: [string, () => void][] = [
+    ["no cookie", () => {}],
+    ["a malformed token", () => sendCookie("short")],
+    [
+      "a token with no live session",
+      () => {
+        sendCookie(TOKEN);
+        vi.mocked(findValidSession).mockResolvedValue(false);
+      },
+    ],
+    [
+      "a token while the admin is not configured",
+      () => {
+        sendCookie(TOKEN);
+        vi.mocked(getAdminConfig).mockReturnValue({ configured: false });
+      },
+    ],
+  ];
+
+  describe.each(["current", "all"] as const)("scope %s", (scope) => {
+    it.each(DEAD)(
+      "writes no session row and only clears the cookie with %s",
+      async (_what, arrange) => {
+        arrange();
+
+        await endAdminSession(scope);
+
+        expect(deleteSession).not.toHaveBeenCalled();
+        expect(deleteAllSessions).not.toHaveBeenCalled();
+        expect(createSessionRow).not.toHaveBeenCalled();
+        expect(jar.delete).toHaveBeenCalledExactlyOnceWith(DELETED);
+      },
+    );
+
+    it("changes nothing when the session lookup fails", async () => {
+      sendCookie(TOKEN);
+      vi.mocked(findValidSession).mockRejectedValue(
+        new Error("admin: findValidSession failed"),
+      );
+
+      await expect(endAdminSession(scope)).rejects.toThrow(
+        "admin: findValidSession failed",
+      );
+
+      expect(deleteSession).not.toHaveBeenCalled();
+      expect(deleteAllSessions).not.toHaveBeenCalled();
+      expect(jar.delete).not.toHaveBeenCalled();
+    });
+  });
+
   it("deletes the current row and the cookie", async () => {
     sendCookie(TOKEN);
 
@@ -204,15 +254,6 @@ describe("endAdminSession", () => {
       hashSessionToken(TOKEN),
     );
     expect(deleteAllSessions).not.toHaveBeenCalled();
-    expect(jar.delete).toHaveBeenCalledExactlyOnceWith(DELETED);
-  });
-
-  it("only deletes the cookie when there is no usable token", async () => {
-    sendCookie("short");
-
-    await endAdminSession("current");
-
-    expect(deleteSession).not.toHaveBeenCalled();
     expect(jar.delete).toHaveBeenCalledExactlyOnceWith(DELETED);
   });
 
@@ -226,8 +267,13 @@ describe("endAdminSession", () => {
     expect(jar.delete).toHaveBeenCalledExactlyOnceWith(DELETED);
   });
 
-  it("expires the __Host- cookie in a form browsers accept", async () => {
+  it.each([
+    ["a live", true],
+    ["a dead", false],
+  ])("expires the __Host- cookie of %s session", async (_what, live) => {
     vi.stubEnv("NODE_ENV", "production");
+    sendCookie(TOKEN, "__Host-admin_session");
+    vi.mocked(findValidSession).mockResolvedValue(live);
     const sent = new Headers();
     const real = new ResponseCookies(sent);
     jar.delete.mockImplementation((options: { name: string }) =>

@@ -62,5 +62,8 @@
 }
 
 {$SITE_DOMAIN} {
+	# HSTS for one year, for this host name only: no includeSubDomains, no preload.
+	# Browsers remember it, so removing this line does not undo it (docs/DEPLOY.md).
+	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy app:3000
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Local proof of the production proxy setup (needs Docker, no domain, no public certificate):
-# the real Caddyfile replaces a spoofed X-Forwarded-For and, for the failures triggered
-# below, logs no client address. Takes a bit over a minute.
+# the real Caddyfile replaces a spoofed X-Forwarded-For, sends HSTS on a proxied response
+# and, for the failures triggered below, logs no client address. Takes a bit over a minute.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -66,6 +66,15 @@ peer_ip=${BASH_REMATCH[1]}
 node -e 'process.exit(require("node:net").isIP(process.argv[1]) ? 0 : 1)' "$peer_ip" ||
   fail "X-Forwarded-For is not one IP address"
 [[ $body != *"$SPOOF_1"* && $body != *"$SPOOF_2"* ]] || fail "a spoofed address reached the upstream"
+
+# A proxied response carries exactly one HSTS header with exactly this value
+# (so no includeSubDomains and no preload). The echo upstream sends none itself.
+headers=$(request -D - -o /dev/null "$URL/dat-lich" | tr -d '\r')
+[[ $headers =~ ^HTTP/[0-9.]+\ 200 ]] || fail "no HTTP 200 for the HSTS check"
+hsts=$(grep -i '^strict-transport-security:' <<<"$headers" || true)
+echo "smoke: HSTS header: ${hsts:-(none)}"
+[[ ${hsts,,} == "strict-transport-security: max-age=31536000" ]] ||
+  fail "unexpected Strict-Transport-Security header"
 
 # 5. Failures on the client connection: their Go error text can hold the client address.
 # "stall-upload" waits for Caddy's 1 minute body read timeout.

@@ -53,7 +53,8 @@ A missing or broken admin config disables only the admin; the public site, booki
   per hour — the owner stays logged in on the phone without a DB write per request.
 - `credential_tag` = first 32 hex chars of `SHA-256(username + "\n" + ADMIN_PASSWORD_HASH)`; a session is valid only
   if its tag equals the current one — **changing the password (or username) revokes every session** on app restart,
-  with no SQL. Logout deletes the current row; "Đăng xuất mọi thiết bị" deletes all rows.
+  with no SQL. Logout deletes the current row; "Đăng xuất mọi thiết bị" deletes all rows. Both delete only with a live
+  session: a dead or missing one writes nothing to `admin_sessions`, only the cookie is cleared, then login.
 - A new token on every login; a token is never accepted before login (no fixation). Stale rows (expired, idle, other
   tag) are deleted in the login transaction.
 - Cookie: production `__Host-admin_session` (`Secure`, `Path=/`, no `Domain`); other `NODE_ENV`s `admin_session`
@@ -61,7 +62,9 @@ A missing or broken admin config disables only the admin; the public site, booki
   `next start` locally (production mode, plain http): Chrome/Firefox accept Secure cookies on localhost, Safari may not
   — documented, not worked around.
 - Auth is checked in **every** admin page and Server Action (`requireAdmin()`), never in a layout and no `proxy.ts`
-  (it would add per-request cost and no security, since every handler checks anyway).
+  (it would add per-request cost and no security, since every handler checks anyway). One exception: the two logout
+  actions do not call `requireAdmin()` (it would redirect before a stale cookie is cleared); `endAdminSession()` does
+  the check itself, so no caller of it can delete a row without a live session.
 
 ### Login hardening
 - Enumeration-safe: one generic error for wrong username or password. argon2 verification always runs when the
@@ -110,7 +113,8 @@ A missing or broken admin config disables only the admin; the public site, booki
 - Public pages move into route group `src/app/(site)/` whose layout renders the public chrome (sample banner, header,
   footer, sticky call bar, JSON-LD, bottom padding) and whose `template.tsx` animates pages. Root layout keeps only
   `<html>`, `<body>`, globals and metadata. URLs do not change. Admin gets `src/app/admin/layout.tsx` — no public
-  chrome, no animation. Root `not-found.tsx` (unmatched URLs) wraps itself in `SiteChrome`.
+  chrome, no animation. Root `not-found.tsx` (unmatched URLs outside `/admin`) wraps itself in `SiteChrome`; unmatched
+  `/admin/*` URLs hit the catch-all `admin/[...rest]/page.tsx` and get the admin 404 (strangers: login).
 - Admin client islands (`login-form.tsx`, `update-form.tsx`, `admin/error.tsx`) are allowed — they load only on admin
   routes; the public "3 client files" budget is unchanged.
 - Mobile-first, ≥ 44 px tap targets, inputs `text-base` (16 px, no iOS zoom), `env(safe-area-inset-*)` padding,
@@ -259,7 +263,9 @@ export const getAdminSession: () => Promise<AdminSession | null>;
 export async function requireAdmin(): Promise<AdminSession>;
 /** Server Actions only: createSessionRow + cookies().set(sessionCookie(...)). */
 export async function startAdminSession(token: string): Promise<void>;
-/** Server Actions only: delete current row ("current") or all rows ("all"), then cookies().delete(name). */
+/** Server Actions only, safe for any caller. With a live session (getAdminSession()): delete the current row
+ *  ("current") or all rows ("all"); without one: no table write. Then, in both cases, expire the cookie with
+ *  cookies().delete({ name, httpOnly, secure, sameSite, path }). A failed session lookup throws and changes nothing. */
 export async function endAdminSession(scope: "current" | "all"): Promise<void>;
 ```
 
@@ -330,7 +336,8 @@ export function readUpdateForm(fd: FormData):
 | `/admin/dang-nhap` | `src/app/admin/dang-nhap/page.tsx` + `actions.ts` (`loginAction`) | session → `redirect("/admin")` |
 | `/admin?status=&page=` | `src/app/admin/page.tsx` | `requireAdmin()` |
 | `/admin/yeu-cau/[id]` | `src/app/admin/yeu-cau/[id]/page.tsx` + `actions.ts` (`updateRequestAction`) | `requireAdmin()` |
-| logout actions | `src/app/admin/actions.ts` (`logoutAction`, `logoutAllAction`) | `requireAdmin()` |
+| logout actions | `src/app/admin/actions.ts` (`logoutAction`, `logoutAllAction`) | inside `endAdminSession()`; always redirect to login |
+| any other `/admin/*` | `src/app/admin/[...rest]/page.tsx` | `requireAdmin()`, then `notFound()` |
 Next 16: `params` and `searchParams` are Promises. Every admin page: `export const dynamic = "force-dynamic"`.
 `updateRequestAction(prev, fd)`: `requireAdmin()` → `readUpdateForm` → `updateRepairRequest` → `revalidatePath("/admin", "layout")`
 → map outcome (`conflict` keeps `values`); errors → `console.error("admin: update failed")`, `server_error` with values.
@@ -405,7 +412,8 @@ border border-line bg-white p-4 shadow-sm`.
   `alternates: {}`, `referrer: "strict-origin"` (not `no-referrer`, which breaks forms without JS; see Decisions).
   Page `<main>` `mx-auto max-w-3xl px-4 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom))]`.
 - **admin/error.tsx** (`"use client"`): "Không tải được dữ liệu." + "Thử lại" (the `retry` prop, as in the public `error.tsx`; not `reset`) + link "Về danh sách"; never
-  shows `error.message`. **admin/not-found.tsx**: "Không tìm thấy yêu cầu." + link "Về danh sách".
+  shows `error.message`. **admin/not-found.tsx** (also for unmatched `/admin/*` URLs): "Không tìm thấy yêu cầu." + link
+  "Về danh sách".
 
 ## Tasks
 Every task: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` pass with **no `.env` and no DB**; no
@@ -487,7 +495,8 @@ a quota; `clientIp: null` uses one shared bucket; 400 failures across IPs → gl
 verify not called; gate released after verify throws; over-length password → invalid, recorded, verify not called;
 `state` never contains the password. `auth.test.ts` (mock `next/headers`, `next/navigation`, sessions-repo, config):
 no cookie / malformed / not configured → null and no repo call; valid → session; `requireAdmin` redirects to
-`/admin/dang-nhap`; `endAdminSession("all")` calls deleteAll and deletes the cookie.
+`/admin/dang-nhap`; `endAdminSession("all")` with a live session calls deleteAll and deletes the cookie; with no,
+malformed, dead or unconfigured session both scopes delete no row and still delete the cookie.
 
 ### T6 — Admin shell, login, logout, headers
 Per Routes + UI design. `next.config.ts`: add `{ source: "/admin", headers: adminHeaders }` and
@@ -556,8 +565,14 @@ prop, messages per state.
       "chưa được cấu hình" message; no session is created.
 - [ ] Wrong username and wrong password give the same message and both run argon2; 11th failure from one IP and the
       401st global failure are refused without argon2; a 3rd concurrent attempt is "busy".
-- [ ] Every admin page and action calls `requireAdmin()`; an unauthenticated request to `/admin`, a detail page or an
-      action redirects to `/admin/dang-nhap` and runs no data query.
+- [ ] Every admin page and action calls `requireAdmin()` (logout: the same check inside `endAdminSession()`); an
+      unauthenticated request to `/admin`, a detail page, an unmatched `/admin/*` URL or an action redirects to
+      `/admin/dang-nhap` and runs no data query.
+- [ ] A signed-in admin gets the admin 404, without public chrome, on an unmatched `/admin/*` URL.
+- [ ] Logout with a dead session expires the cookie (same attributes as a normal logout) and redirects to login; no
+      caller without a live session can delete any session row, logout-all included.
+- [ ] Caddy sends `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`, no `preload`) on proxied
+      responses; `npm run smoke:proxy` asserts it.
 - [ ] Session cookie is `HttpOnly`, `SameSite=Lax`, and in production `__Host-` + `Secure`; DB stores only the SHA-256;
       logout removes the row; logout-all removes all; a changed `ADMIN_PASSWORD_HASH` invalidates existing sessions;
       sessions expire after 30 days absolute / 7 days idle.
@@ -581,7 +596,8 @@ prop, messages per state.
 - Editing customer fields, deleting requests, note history, actor column on events, attachments.
 - More than one admin, roles, 2FA, password reset by e-mail, "remember me" choices, `proxy.ts`.
 - Zalo/maps links for the customer (would send the phone/address to third parties; needs a privacy decision).
-- CSP/HSTS (SC-07/SC-08), DB-backed rate limits, fixing LS-01/LS-04/LS-06/LS-09, dark mode, PWA.
+- CSP and the body-size limit (SC-07, SC-08; HSTS was added by the final review follow-up), DB-backed rate limits,
+  fixing LS-01/LS-04/LS-06/LS-09, dark mode, PWA.
 - Changing `scripts/dev.sh`, `compose.dev.yaml`, `CLAUDE.md`, `.claude/**`; reading or editing `.env*`.
 
 ## Notes from implementation / review
@@ -689,7 +705,8 @@ By acceptance criterion (U = unit, I = integration, M = manual). "+" marks cases
 - Login limits: U existing `login*`; + `login-order` (step precedence), + `login-pipeline` (real action: spoofed XFF,
   window expiry, concurrency overshoot bounded to limit + 1, 60-minute global lockout).
 - `requireAdmin` everywhere: + `auth-boundary` (all pages/actions x no/malformed/dead/unconfigured session and lookup
-  failure, real redirect, no data call; endpoint and `use server` inventory).
+  failure, real redirect, no data call; strangers' logout posts only clear the cookie), `entry-inventory` (endpoint
+  and `use server` inventory).
 - Sessions: U/I existing `session`, `auth`, `sessions-repo`; + I `admin-flow` (expiry, idle, tag change, logout
   replay, logout-all, fixation, forged logout and update posts; always rolled back).
 - Redirects, headers: + return-to fields and client token ignored; headers U `next-config`, M (T6).
@@ -706,3 +723,17 @@ By acceptance criterion (U = unit, I = integration, M = manual). "+" marks cases
 - Tests: 829/829 unit; `test:integration` 74/74 (run by test-designer; only a UI string changed afterwards).
 - Not verified: build with no `.env` on disk (clean-copy commands were denied); behaviour behind real Caddy/TLS; real phone and iOS Safari; mutation checks; two-connection race on the row lock.
 
+### Final review follow-up (2026-11-30)
+- AD-04, HSTS part only: set in the `Caddyfile` site block; no CSP, so AD-04 stays open for CSP. `npm run smoke:proxy`
+  passed with Caddy v2.11.9 (exactly one such header on a proxied 200). Not checked: real domain and certificate, the
+  port 80 redirect, Caddy's own error responses. The one-year effect on browsers is described in `docs/DEPLOY.md`.
+- R1 fixed (`admin/[...rest]/page.tsx`). R3 fixed (the live-session check moved into `endAdminSession()`; a "current"
+  logout also no longer runs a delete for a well-formed token without a live session).
+- Checks: lint, typecheck, build and 854/854 unit tests pass. `test:integration` was not run (Docker was limited to the
+  smoke test).
+- Built-server check (`next start`, port 3421, inline throwaway env, `DATABASE_URL` on a closed port): without a
+  session `/admin/abc`, `/admin/yeu-cau`, deeper unmatched URLs, a detail URL and `/admin` answer 307 to login with
+  the admin headers, `/admin/dang-nhap` 200, `/abc` the public 404; both logout posts with a malformed cookie answer
+  303 to login and expire `__Host-admin_session` with `Secure; HttpOnly; SameSite=lax; Path=/`. The route manifest
+  orders `/admin/yeu-cau/[id]` before `/admin/[...rest]`. The signed-in 404 and a well-formed dead token need a
+  database: unit tests only.

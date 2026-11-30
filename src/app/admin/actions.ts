@@ -1,10 +1,12 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { endAdminSession, requireAdmin } from "@/server/admin/auth";
+import { endAdminSession } from "@/server/admin/auth";
 
+// No requireAdmin() here: it would redirect before the cookie of a dead session
+// is cleared. endAdminSession() checks the session itself and deletes rows only
+// for a live one, so keep every delete behind it.
 async function logout(scope: "current" | "all"): Promise<never> {
-  await requireAdmin();
   await endAdminSession(scope);
   redirect("/admin/dang-nhap");
 }

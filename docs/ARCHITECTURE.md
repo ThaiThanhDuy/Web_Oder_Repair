@@ -16,7 +16,7 @@ Status: foundation, public site + booking, launch safety done; admin in progress
 | Routes (root) | `src/app/` | Bare root layout (html/body/metadata), root 404 (wrapped in `SiteChrome`), robots/sitemap, `api/` | config, components |
 | Public routes | `src/app/(site)/` | Pages (`/`, `/sua-dien`, `/sua-nuoc`, `/bang-gia`, `/dat-lich`, `/dat-lich/thanh-cong`, `/chinh-sach-bao-mat`), group layout = `SiteChrome` (banner, header, footer, call bar, JSON-LD), animated template, error | config, content, components, server |
 | Booking action | `src/app/(site)/dat-lich/actions.ts` | Thin `"use server"` wrapper → `server/booking` → redirect | server/booking, server/env |
-| Admin routes | `src/app/admin/` | `/admin` list, `/admin/dang-nhap`, `/admin/yeu-cau/[id]`; own mobile layout (no public chrome/animation); Server Actions for login/logout/update | server/admin, components/admin |
+| Admin routes | `src/app/admin/` | `/admin` list, `/admin/dang-nhap`, `/admin/yeu-cau/[id]`, catch-all `[...rest]` (admin 404); own mobile layout (no public chrome/animation); Server Actions for login/logout/update | server/admin, components/admin |
 | Admin server | `src/server/admin/` | Config (own parse, fail closed), password (argon2id via `node:crypto`), sessions (`admin_sessions`), auth (`requireAdmin`), login limits, requests repo/schemas | db, rate-limit, client-ip |
 | Admin CLI | `scripts/admin-hash.mjs`, `scripts/admin-password-core.mjs` | TTY-only password → dollar-free argon2id hash line; core shared with the app | node:crypto |
 | Health | `src/app/api/health/route.ts` | Liveness + DB ping for Docker healthcheck | server/db |
@@ -50,7 +50,7 @@ Status: foundation, public site + booking, launch safety done; admin in progress
 
 ## Known risks / tech debt
 - PII (name/phone/address) in DB: must never reach logs/URLs; purged 24 months after last update; backups are manual and not purged.
-- No CSP/HSTS yet. Caddy must keep passing `Host` (Server Action origin check); never add `trusted_proxies` or raise the hop count without a matching proxy chain.
+- HSTS is set in the `Caddyfile` (host only, one year); no CSP yet. Caddy must keep passing `Host` (Server Action origin check); never add `trusted_proxies` or raise the hop count without a matching proxy chain.
 - In-memory rate limiting only valid for a single app instance; resets on restart. CGNAT users share a per-IP quota; ≥ 10 IPs can still drain the global cap.
 - No AAAA record unless Docker IPv6 is configured (userland proxy would hide IPv6 client addresses).
 - All business info, prices and policy text are SAMPLE until the owner replaces them (`siteConfig.isSample`).
