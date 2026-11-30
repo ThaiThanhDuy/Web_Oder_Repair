@@ -1,10 +1,10 @@
 # Progress
 
 ## Current feature
-<!-- spec path -->
+docs/specs/admin.md
 
 ## Tasks
-<!-- T1 ✅ · T2 🔄 · T3 ⏳ -->
+T1 🔄 · T2 ⏳ · T3 ⏳ · T4 ⏳ · T5 ⏳ · T6 ⏳ · T7 ⏳ · T8 ⏳ · T9 ⏳ · T10 ⏳
 
 ## Blockers
 Before launch (see specs/launch-safety.md "Final review" and "Follow-up fixes"): LS-04 check on the VPS, LS-01 (SC-01 only partly fixed), LS-03 remainder, real business info, legal review of the privacy text.
