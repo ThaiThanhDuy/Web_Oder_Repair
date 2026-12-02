@@ -5,7 +5,14 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { UPDATE_INITIAL_STATE } from "@/lib/admin";
+import {
+  CHANGE_PASSWORD_INITIAL_STATE,
+  UPDATE_INITIAL_STATE,
+} from "@/lib/admin";
+import {
+  changeOwnPassword,
+  getActivePasswordHash,
+} from "@/server/admin/accounts-repo";
 import { adminAvailable } from "@/server/admin/config";
 import {
   countRequestsByStatus,
@@ -24,12 +31,18 @@ import {
 import UnknownPage from "./[...rest]/page";
 import * as logoutActions from "./actions";
 import LoginPage from "./dang-nhap/page";
+import * as changePasswordActions from "./doi-mat-khau/actions";
+import ChangePasswordPage from "./doi-mat-khau/page";
 import ListPage from "./page";
 import * as updateActions from "./yeu-cau/[id]/actions";
 import DetailPage from "./yeu-cau/[id]/page";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/server/admin/accounts-repo", () => ({
+  changeOwnPassword: vi.fn(),
+  getActivePasswordHash: vi.fn(),
+}));
 vi.mock("@/server/admin/config", () => ({ adminAvailable: vi.fn() }));
 vi.mock("@/server/admin/requests-repo", () => ({
   countRequestsByStatus: vi.fn(),
@@ -77,6 +90,14 @@ function updateForm(overrides: Record<string, string> = {}): FormData {
   return fd;
 }
 
+function passwordForm(): FormData {
+  const fd = new FormData();
+  fd.set("current", "old password 1");
+  fd.set("next", "new password 2");
+  fd.set("repeat", "new password 2");
+  return fd;
+}
+
 /** Server Actions are public endpoints: extra arguments are attacker input. */
 function callWith(action: unknown, ...args: unknown[]): Promise<unknown> {
   return (action as (...a: unknown[]) => Promise<unknown>)(...args);
@@ -121,6 +142,23 @@ const ENTRY_POINTS: [string, () => Promise<unknown>][] = [
   ],
   // Login, not a 404: a stranger must not learn which admin URLs exist.
   ["an unknown admin URL", () => UnknownPage()],
+  ["the change password page", () => ChangePasswordPage()],
+  [
+    "changePasswordAction with a valid forged post",
+    () =>
+      changePasswordActions.changePasswordAction(
+        CHANGE_PASSWORD_INITIAL_STATE,
+        passwordForm(),
+      ),
+  ],
+  [
+    "changePasswordAction with an empty post",
+    () =>
+      changePasswordActions.changePasswordAction(
+        CHANGE_PASSWORD_INITIAL_STATE,
+        new FormData(),
+      ),
+  ],
 ];
 
 // No requireAdmin() here: a stranger's logout still clears its own cookie.
@@ -171,6 +209,8 @@ function expectNoDataAccess(): void {
     getRepairRequest,
     listRepairRequests,
     updateRepairRequest,
+    getActivePasswordHash,
+    changeOwnPassword,
     createSessionRow,
     deleteSession,
     deleteAccountSessions,
@@ -291,5 +331,54 @@ describe("the login page", () => {
     await expect(LoginPage()).resolves.toBeTruthy();
     expectNoDataAccess();
     expect(jar.delete).not.toHaveBeenCalled();
+  });
+});
+
+// Only the change password page and action, and logout, are open to an account
+// with a temporary password: everything else sends it to the change page.
+describe("an account that must change its password", () => {
+  const TO_CHANGE = {
+    digest: expect.stringMatching(
+      /^NEXT_REDIRECT;[a-z]+;\/admin\/doi-mat-khau;/,
+    ),
+  };
+
+  beforeEach(() => {
+    sendCookie(TOKEN);
+    vi.mocked(findValidSession).mockResolvedValue({
+      ...ACCOUNT,
+      mustChangePassword: true,
+    });
+  });
+
+  it.each(ENTRY_POINTS.filter(([name]) => !/change ?password/i.test(name)))(
+    "is sent to the change page from %s, with no data access",
+    async (_name, enter) => {
+      await expect(enter()).rejects.toMatchObject(TO_CHANGE);
+
+      expectNoDataAccess();
+    },
+  );
+
+  it("reaches the change password page", async () => {
+    await expect(ChangePasswordPage()).resolves.toBeTruthy();
+  });
+
+  it("reaches changePasswordAction, which validates the form first", async () => {
+    await expect(
+      changePasswordActions.changePasswordAction(
+        CHANGE_PASSWORD_INITIAL_STATE,
+        new FormData(),
+      ),
+    ).resolves.toMatchObject({ status: "invalid" });
+    expectNoDataAccess();
+  });
+
+  it("can log out", async () => {
+    await expect(logoutActions.logoutAction()).rejects.toMatchObject(TO_LOGIN);
+
+    expect(deleteSession).toHaveBeenCalledExactlyOnceWith(
+      hashSessionToken(TOKEN),
+    );
   });
 });

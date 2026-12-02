@@ -5,9 +5,10 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StaffRole } from "@/lib/staff";
 import * as schema from "@/server/db/schema";
-import { staffAccounts } from "@/server/db/schema";
+import { adminSessions, staffAccounts } from "@/server/db/schema";
 import type { DbTx } from "@/server/db/types";
 import {
+  changeOwnPassword,
   createStaffAccount,
   findLoginAccount,
   getActivePasswordHash,
@@ -15,6 +16,7 @@ import {
   listActiveTechnicians,
   listStaffAccounts,
 } from "./accounts-repo";
+import { createSessionRow } from "./sessions-repo";
 
 // The database may hold real accounts: every case runs in a transaction that is
 // always rolled back, passes only `tx` to the repository, and asserts only on
@@ -215,6 +217,86 @@ describe("listActiveTechnicians", () => {
         { id: an.id, displayName: "An" },
         { id: binh.id, displayName: "Binh" },
       ]);
+    });
+  });
+});
+
+describe("changeOwnPassword", () => {
+  const hashOf = (tx: DbTx, id: string) =>
+    tx
+      .select({
+        passwordHash: staffAccounts.passwordHash,
+        mustChange: staffAccounts.mustChangePassword,
+      })
+      .from(staffAccounts)
+      .where(eq(staffAccounts.id, id))
+      .then((rows) => rows[0]);
+  const sessionsOf = (tx: DbTx, id: string) =>
+    tx
+      .select({ tokenHash: adminSessions.tokenHash })
+      .from(adminSessions)
+      .where(eq(adminSessions.accountId, id))
+      .then((rows) => rows.map((r) => r.tokenHash).sort());
+  const token = () => randomBytes(32).toString("hex");
+
+  it("stores the hash, clears must-change and rotates every session", async () => {
+    await withRollback(async (tx) => {
+      const me = await create(tx, "collaborator", "Lan", "old-hash");
+      const other = await create(tx, "technician", "Binh");
+      const [phone, laptop, theirs] = [token(), token(), token()];
+      await createSessionRow(phone, me.id, tx);
+      await createSessionRow(laptop, me.id, tx);
+      await createSessionRow(theirs, other.id, tx);
+      expect((await hashOf(tx, me.id))?.mustChange).toBe(true);
+
+      const fresh = token();
+      const changed = await changeOwnPassword(
+        { accountId: me.id, passwordHash: "new-hash", newTokenHash: fresh },
+        tx,
+      );
+
+      expect(changed).toBe(true);
+      expect(await hashOf(tx, me.id)).toEqual({
+        passwordHash: "new-hash",
+        mustChange: false,
+      });
+      expect(await sessionsOf(tx, me.id)).toEqual([fresh]);
+      // Another account is untouched.
+      expect(await sessionsOf(tx, other.id)).toEqual([theirs]);
+      expect((await hashOf(tx, other.id))?.passwordHash).toBe("hash");
+    });
+  });
+
+  it("changes nothing for a disabled or unknown account", async () => {
+    await withRollback(async (tx) => {
+      const gone = await create(tx, "technician", "Cuong", "old-hash");
+      const old = token();
+      await createSessionRow(old, gone.id, tx);
+      await disable(tx, gone.id);
+
+      const fresh = token();
+      expect(
+        await changeOwnPassword(
+          { accountId: gone.id, passwordHash: "new", newTokenHash: fresh },
+          tx,
+        ),
+      ).toBe(false);
+      expect(
+        await changeOwnPassword(
+          {
+            accountId: "00000000-0000-4000-8000-000000000000",
+            passwordHash: "new",
+            newTokenHash: token(),
+          },
+          tx,
+        ),
+      ).toBe(false);
+
+      expect(await hashOf(tx, gone.id)).toEqual({
+        passwordHash: "old-hash",
+        mustChange: true,
+      });
+      expect(await sessionsOf(tx, gone.id)).toEqual([old]);
     });
   });
 });

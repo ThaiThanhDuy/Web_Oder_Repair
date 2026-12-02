@@ -2,9 +2,10 @@ import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { StaffRole } from "@/lib/staff";
 import { getDb } from "@/server/db/client";
-import { staffAccounts } from "@/server/db/schema";
+import { adminSessions, staffAccounts } from "@/server/db/schema";
 import type { DbExecutor } from "@/server/db/types";
 import { guard } from "./guard";
+import { createSessionRow } from "./sessions-repo";
 
 export interface StaffAccount {
   id: string;
@@ -145,4 +146,38 @@ export async function createStaffAccount(
       throw error;
     }
   });
+}
+
+/**
+ * Own password change, in one transaction: the new hash is stored and the
+ * must-change flag cleared (only for an active account), every session of the
+ * account is deleted, and the new session row is inserted, so the old cookie
+ * and every other device stop working. false when the account is missing or
+ * disabled; nothing is changed then.
+ */
+export async function changeOwnPassword(
+  input: { accountId: string; passwordHash: string; newTokenHash: string },
+  db: DbExecutor = getDb(),
+): Promise<boolean> {
+  return guard("changeOwnPassword", () =>
+    db.transaction(async (tx) => {
+      const updated = await tx
+        .update(staffAccounts)
+        .set({ passwordHash: input.passwordHash, mustChangePassword: false })
+        .where(
+          and(
+            eq(staffAccounts.id, input.accountId),
+            isNull(staffAccounts.disabledAt),
+          ),
+        )
+        .returning({ id: staffAccounts.id });
+      if (updated.length === 0) return false;
+
+      await tx
+        .delete(adminSessions)
+        .where(eq(adminSessions.accountId, input.accountId));
+      await createSessionRow(input.newTokenHash, input.accountId, tx);
+      return true;
+    }),
+  );
 }

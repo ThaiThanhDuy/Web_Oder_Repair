@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as logoutActions from "./actions";
 import * as loginActions from "./dang-nhap/actions";
+import * as changePasswordActions from "./doi-mat-khau/actions";
 import * as updateActions from "./yeu-cau/[id]/actions";
 
 describe("admin entry point inventory", () => {
@@ -20,6 +21,8 @@ describe("admin entry point inventory", () => {
       "app/admin/actions.ts",
       "app/admin/dang-nhap/actions.ts",
       "app/admin/dang-nhap/page.tsx",
+      "app/admin/doi-mat-khau/actions.ts",
+      "app/admin/doi-mat-khau/page.tsx",
       "app/admin/error.tsx",
       "app/admin/layout.tsx",
       "app/admin/not-found.tsx",
@@ -40,6 +43,7 @@ describe("admin entry point inventory", () => {
       "app/(site)/dat-lich/actions.ts",
       "app/admin/actions.ts",
       "app/admin/dang-nhap/actions.ts",
+      "app/admin/doi-mat-khau/actions.ts",
       "app/admin/yeu-cau/[id]/actions.ts",
     ]);
   });
@@ -50,6 +54,9 @@ describe("admin entry point inventory", () => {
       "logoutAllAction",
     ]);
     expect(Object.keys(loginActions)).toEqual(["loginAction"]);
+    expect(Object.keys(changePasswordActions)).toEqual([
+      "changePasswordAction",
+    ]);
     expect(Object.keys(updateActions)).toEqual(["updateRequestAction"]);
   });
 

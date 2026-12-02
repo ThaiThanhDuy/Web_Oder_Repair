@@ -71,3 +71,18 @@ export type UpdateFormState =
     }
   | { status: "conflict" | "server_error"; values: UpdateValues };
 export const UPDATE_INITIAL_STATE: UpdateFormState = { status: "idle" };
+
+export type ChangePasswordFieldErrors = {
+  current?: string;
+  next?: string;
+  repeat?: string;
+};
+
+/** Never holds a password. Success is a redirect, so it has no state. */
+export type ChangePasswordFormState =
+  | { status: "idle" }
+  | { status: "invalid"; fieldErrors: ChangePasswordFieldErrors }
+  | { status: "wrong_current" | "rate_limited" | "busy" | "server_error" };
+export const CHANGE_PASSWORD_INITIAL_STATE: ChangePasswordFormState = {
+  status: "idle",
+};
