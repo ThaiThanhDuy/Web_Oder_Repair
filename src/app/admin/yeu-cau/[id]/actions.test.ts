@@ -1,18 +1,25 @@
 import { revalidatePath } from "next/cache";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASSIGN_INITIAL_STATE, UPDATE_INITIAL_STATE } from "@/lib/admin";
+import { PROGRESS_INITIAL_STATE } from "@/lib/staff";
 import { requireAdmin } from "@/server/admin/auth";
 import { TEST_SESSION } from "@/server/admin/auth.test-helpers";
 import {
   assignRequest,
+  updateJobProgress,
   updateRepairRequest,
 } from "@/server/admin/requests-write-repo";
-import { assignRequestAction, updateRequestAction } from "./actions";
+import {
+  assignRequestAction,
+  progressAction,
+  updateRequestAction,
+} from "./actions";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/admin/auth", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/server/admin/requests-write-repo", () => ({
   assignRequest: vi.fn(),
+  updateJobProgress: vi.fn(),
   updateRepairRequest: vi.fn(),
 }));
 
@@ -291,6 +298,110 @@ describe("assignRequestAction", () => {
       assignee: TECH,
     });
     expect(log.mock.calls).toEqual([["admin: assign failed"]]);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+const TECH_SESSION = {
+  ...TEST_SESSION,
+  accountId: TECH,
+  role: "technician" as const,
+};
+
+function progressForm(overrides: Record<string, string> = {}): FormData {
+  const fd = new FormData();
+  const fields = { id: ID, to: "in_progress", version: VERSION, ...overrides };
+  for (const [name, value] of Object.entries(fields)) fd.set(name, value);
+  return fd;
+}
+
+const progress = (fd = progressForm()) =>
+  progressAction(PROGRESS_INITIAL_STATE, fd);
+
+describe("progressAction", () => {
+  beforeEach(() => {
+    vi.mocked(requireAdmin).mockResolvedValue(TECH_SESSION);
+    vi.mocked(updateJobProgress).mockResolvedValue("saved");
+  });
+
+  it("checks the session before writing", async () => {
+    await progress();
+
+    expect(requireAdmin).toHaveBeenCalledBefore(vi.mocked(updateJobProgress));
+  });
+
+  it("does nothing without a session", async () => {
+    vi.mocked(requireAdmin).mockRejectedValue(new Error("redirect:login"));
+
+    await expect(progress()).rejects.toThrow("redirect:login");
+
+    expect(updateJobProgress).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("moves the job with the actor and the assigned scope", async () => {
+    await expect(progress()).resolves.toEqual({ status: "saved" });
+
+    expect(updateJobProgress).toHaveBeenCalledExactlyOnceWith(
+      { id: ID, toStatus: "in_progress", version: VERSION },
+      { scope: { kind: "assigned", accountId: TECH }, actorId: TECH },
+    );
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/admin", "layout");
+  });
+
+  it.each(["admin", "collaborator"] as const)(
+    "answers not_found for a %s without any repository call",
+    async (role) => {
+      vi.mocked(requireAdmin).mockResolvedValue({ ...TEST_SESSION, role });
+
+      await expect(progress()).resolves.toEqual({ status: "not_found" });
+
+      expect(updateJobProgress).not.toHaveBeenCalled();
+      expect(revalidatePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["bad id", { id: "nope" }],
+    ["bad status", { to: "paid" }],
+    ["bad version", { version: "yesterday" }],
+  ])("rejects a %s without a repository call", async (_n, overrides) => {
+    await expect(progress(progressForm(overrides))).resolves.toEqual({
+      status: "not_allowed",
+    });
+
+    expect(updateJobProgress).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty post", async () => {
+    await expect(progress(new FormData())).resolves.toEqual({
+      status: "not_allowed",
+    });
+
+    expect(updateJobProgress).not.toHaveBeenCalled();
+  });
+
+  it.each(["conflict", "not_found", "not_allowed"] as const)(
+    "reports %s and refreshes the admin pages",
+    async (outcome) => {
+      vi.mocked(updateJobProgress).mockResolvedValue(outcome);
+
+      await expect(progress()).resolves.toEqual({ status: outcome });
+
+      expect(revalidatePath).toHaveBeenCalledExactlyOnceWith(
+        "/admin",
+        "layout",
+      );
+    },
+  );
+
+  it("logs a fixed line only on a server error", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(updateJobProgress).mockRejectedValue(new Error(`failed: ${ID}`));
+
+    await expect(progress()).resolves.toEqual({ status: "server_error" });
+    expect(log.mock.calls).toEqual([["admin: progress failed"]]);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

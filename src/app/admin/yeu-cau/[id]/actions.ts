@@ -2,12 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import type { AssignFormState, UpdateFormState } from "@/lib/admin";
+import type { ProgressFormState } from "@/lib/staff";
 import { requireAdmin } from "@/server/admin/auth";
 import { can, requestScope } from "@/server/admin/permissions";
-import { readAssignForm, readUpdateForm } from "@/server/admin/requests-schema";
+import {
+  readAssignForm,
+  readProgressForm,
+  readUpdateForm,
+} from "@/server/admin/requests-schema";
 import {
   assignRequest,
+  updateJobProgress,
   updateRepairRequest,
+  type ProgressOutcome,
   type UpdateOutcome,
 } from "@/server/admin/requests-write-repo";
 
@@ -81,4 +88,31 @@ export async function assignRequestAction(
     default:
       return { status: outcome };
   }
+}
+
+export async function progressAction(
+  _prev: ProgressFormState,
+  fd: FormData,
+): Promise<ProgressFormState> {
+  const session = await requireAdmin();
+  if (!can(session.role, "jobs:progress")) return { status: "not_found" };
+  const form = readProgressForm(fd);
+  // Only a forged or stale post gets here: no repo call, nothing is echoed.
+  if (!form.ok) return { status: "not_allowed" };
+
+  let outcome: ProgressOutcome;
+  try {
+    outcome = await updateJobProgress(form.data, {
+      scope: requestScope(session),
+      actorId: session.accountId,
+    });
+  } catch {
+    // Fixed text only: an error here could carry request data.
+    console.error("admin: progress failed");
+    return { status: "server_error" };
+  }
+
+  // Also re-renders this page with the stored data, including the new version.
+  revalidatePath("/admin", "layout");
+  return { status: outcome };
 }

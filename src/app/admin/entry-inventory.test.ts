@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import * as logoutActions from "./actions";
 import * as loginActions from "./dang-nhap/actions";
 import * as changePasswordActions from "./doi-mat-khau/actions";
+import * as accountActions from "./tai-khoan/actions";
 import * as updateActions from "./yeu-cau/[id]/actions";
 
 describe("admin entry point inventory", () => {
@@ -27,6 +28,9 @@ describe("admin entry point inventory", () => {
       "app/admin/layout.tsx",
       "app/admin/not-found.tsx",
       "app/admin/page.tsx",
+      "app/admin/tai-khoan/actions.ts",
+      "app/admin/tai-khoan/moi/page.tsx",
+      "app/admin/tai-khoan/page.tsx",
       "app/admin/yeu-cau/[id]/actions.ts",
       "app/admin/yeu-cau/[id]/page.tsx",
     ]);
@@ -44,6 +48,7 @@ describe("admin entry point inventory", () => {
       "app/admin/actions.ts",
       "app/admin/dang-nhap/actions.ts",
       "app/admin/doi-mat-khau/actions.ts",
+      "app/admin/tai-khoan/actions.ts",
       "app/admin/yeu-cau/[id]/actions.ts",
     ]);
   });
@@ -57,9 +62,11 @@ describe("admin entry point inventory", () => {
     expect(Object.keys(changePasswordActions)).toEqual([
       "changePasswordAction",
     ]);
+    expect(Object.keys(accountActions)).toEqual(["createAccountAction"]);
     expect(Object.keys(updateActions)).toEqual([
       "updateRequestAction",
       "assignRequestAction",
+      "progressAction",
     ]);
   });
 

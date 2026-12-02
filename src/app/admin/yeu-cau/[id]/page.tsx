@@ -8,15 +8,20 @@ import {
   RequestInfo,
   RequestSummary,
 } from "@/components/admin/request-details";
+import { JobView } from "@/components/admin/job-view";
 import { Timeline } from "@/components/admin/timeline";
 import { UpdateForm } from "@/components/admin/update-form";
 import { formatDateTimeVn } from "@/lib/format";
 import { requireAdmin } from "@/server/admin/auth";
 import { listActiveTechnicians } from "@/server/admin/accounts-repo";
 import { can, requestScope } from "@/server/admin/permissions";
-import { getRepairRequest } from "@/server/admin/requests-repo";
+import { getJob, getRepairRequest } from "@/server/admin/requests-repo";
 import { isRequestId } from "@/server/admin/requests-schema";
-import { assignRequestAction, updateRequestAction } from "./actions";
+import {
+  assignRequestAction,
+  progressAction,
+  updateRequestAction,
+} from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -29,8 +34,19 @@ export default async function AdminRequestPage({
   const { id } = await params;
   // Before any query: Postgres would log an invalid uuid literal.
   if (!isRequestId(id)) notFound();
-  // Technicians get their own job view (T12); this one is for read_all roles.
-  if (!can(session.role, "requests:read_all")) notFound();
+  // A technician gets the job view (assigned jobs only); everyone else without
+  // read_all gets the same 404 as an unknown id.
+  if (!can(session.role, "requests:read_all")) {
+    if (!can(session.role, "jobs:progress")) notFound();
+    const job = await getJob(id, requestScope(session));
+    if (!job) notFound();
+    return (
+      <>
+        <AdminHeader user={session} />
+        <JobView job={job} action={progressAction} />
+      </>
+    );
+  }
   const request = await getRepairRequest(id, requestScope(session));
   if (!request) notFound();
   const technicians = await listActiveTechnicians();

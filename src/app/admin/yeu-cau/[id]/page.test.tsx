@@ -6,7 +6,9 @@ import { listActiveTechnicians } from "@/server/admin/accounts-repo";
 import { requireAdmin } from "@/server/admin/auth";
 import { TEST_SESSION } from "@/server/admin/auth.test-helpers";
 import {
+  getJob,
   getRepairRequest,
+  type JobDetail,
   type RequestDetail,
 } from "@/server/admin/requests-repo";
 import AdminRequestPage, { dynamic } from "./page";
@@ -21,10 +23,12 @@ vi.mock("@/server/admin/accounts-repo", () => ({
   listActiveTechnicians: vi.fn(),
 }));
 vi.mock("@/server/admin/requests-repo", () => ({
+  getJob: vi.fn(),
   getRepairRequest: vi.fn(),
 }));
 vi.mock("@/server/admin/requests-write-repo", () => ({
   assignRequest: vi.fn(),
+  updateJobProgress: vi.fn(),
   updateRepairRequest: vi.fn(),
 }));
 
@@ -357,15 +361,136 @@ describe("admin request page", () => {
     });
   });
 
-  it("answers 404 to a technician without any query", async () => {
-    vi.mocked(requireAdmin).mockResolvedValue({
-      ...TEST_SESSION,
-      role: "technician",
+  it("does not read a job for an admin or collaborator", async () => {
+    await renderPage();
+
+    expect(getJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("technician job view", () => {
+  const JOB: JobDetail = {
+    id: ID,
+    createdAt: REQUEST.createdAt,
+    customerName: REQUEST.customerName,
+    phone: REQUEST.phone,
+    address: REQUEST.address,
+    serviceCategory: REQUEST.serviceCategory,
+    urgency: REQUEST.urgency,
+    preferredTime: null,
+    status: "scheduled",
+    description: REQUEST.description,
+    version: REQUEST.version,
+  };
+  const TECH_SESSION = {
+    ...TEST_SESSION,
+    accountId: "22222222-2222-4222-8222-222222222222",
+    role: "technician" as const,
+  };
+
+  beforeEach(() => {
+    vi.mocked(requireAdmin).mockResolvedValue(TECH_SESSION);
+    vi.mocked(getJob).mockResolvedValue(JOB);
+  });
+
+  it("reads only the job, scoped to the technician", async () => {
+    await renderPage();
+
+    expect(requireAdmin).toHaveBeenCalledBefore(vi.mocked(getJob));
+    expect(getJob).toHaveBeenCalledExactlyOnceWith(ID, {
+      kind: "assigned",
+      accountId: TECH_SESSION.accountId,
     });
-
-    await expect(renderPage()).rejects.toThrow("not-found");
-
     expect(getRepairRequest).not.toHaveBeenCalled();
     expect(listActiveTechnicians).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a job that is not theirs or not visible", async () => {
+    vi.mocked(getJob).mockResolvedValue(null);
+
+    await expect(renderPage()).rejects.toThrow("not-found");
+  });
+
+  it("answers 404 for a junk id without a query", async () => {
+    await expect(renderPage("abc")).rejects.toThrow("not-found");
+
+    expect(getJob).not.toHaveBeenCalled();
+  });
+
+  it("shows the job, a call button and a way back", async () => {
+    await renderPage();
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Nguyễn Văn An" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Gọi 0912 345 678" }),
+    ).toHaveAttribute("href", "tel:+84912345678");
+    expect(
+      screen.getByRole("link", { name: "‹ Việc được giao" }),
+    ).toHaveAttribute("href", "/admin");
+    expect(screen.getByText(/Gọi khách trước khi đến/)).toBeInTheDocument();
+  });
+
+  it("hides the note, history, assignment, update form and consent time", async () => {
+    const { container } = await renderPage();
+
+    const info = screen.getByRole("region", { name: "Thông tin yêu cầu" });
+    expect(
+      within(info)
+        .getAllByRole("term")
+        .map((term) => term.textContent),
+    ).toEqual(["Dịch vụ", "Mức độ", "Thời gian mong muốn", "Địa chỉ", "Mô tả"]);
+    expect(
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+    ).toEqual(["Thông tin yêu cầu", "Tiến độ"]);
+    expect(container).not.toHaveTextContent(/Mang thang|Lịch sử|Cập nhật/);
+    expect(container.querySelector('input[name="status"]')).toBeNull();
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container).not.toHaveTextContent("Cập nhật lần cuối");
+  });
+
+  it.each([
+    ["new", ["Bắt đầu sửa"]],
+    ["contacted", ["Bắt đầu sửa"]],
+    ["scheduled", ["Bắt đầu sửa"]],
+    ["in_progress", ["Đã sửa xong"]],
+    ["done", ["Chưa xong, sửa tiếp"]],
+  ] as const)("offers the allowed moves from %s", async (status, labels) => {
+    vi.mocked(getJob).mockResolvedValue({ ...JOB, status });
+
+    await renderPage();
+
+    const progress = screen.getByRole("region", { name: "Tiến độ" });
+    expect(
+      within(progress)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(labels);
+  });
+
+  it("posts the id, version and target status", async () => {
+    vi.mocked(getJob).mockResolvedValue({ ...JOB, status: "in_progress" });
+
+    await renderPage();
+
+    const form = screen
+      .getByRole("region", { name: "Tiến độ" })
+      .querySelector("form");
+    expect(form?.querySelector('input[name="id"]')).toHaveValue(ID);
+    expect(form?.querySelector('input[name="version"]')).toHaveValue(
+      JOB.version,
+    );
+    expect(form?.querySelector('input[name="to"]')).toHaveValue("done");
+  });
+
+  it("offers nothing for a cancelled job", async () => {
+    vi.mocked(getJob).mockResolvedValue({ ...JOB, status: "cancelled" });
+
+    await renderPage();
+
+    const progress = screen.getByRole("region", { name: "Tiến độ" });
+    expect(within(progress).queryByRole("button")).toBeNull();
+    expect(progress).toHaveTextContent("Yêu cầu đã hủy, không cần cập nhật.");
   });
 });

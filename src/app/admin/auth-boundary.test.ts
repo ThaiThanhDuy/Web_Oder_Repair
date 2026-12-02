@@ -10,19 +10,25 @@ import {
   CHANGE_PASSWORD_INITIAL_STATE,
   UPDATE_INITIAL_STATE,
 } from "@/lib/admin";
+import { PROGRESS_INITIAL_STATE } from "@/lib/staff";
+import { CREATE_ACCOUNT_INITIAL_STATE } from "@/lib/staff";
 import {
   changeOwnPassword,
+  createStaffAccount,
   getActivePasswordHash,
   listActiveTechnicians,
+  listStaffAccounts,
 } from "@/server/admin/accounts-repo";
 import { adminAvailable } from "@/server/admin/config";
 import {
   countRequestsByStatus,
+  getJob,
   getRepairRequest,
   listRepairRequests,
 } from "@/server/admin/requests-repo";
 import {
   assignRequest,
+  updateJobProgress,
   updateRepairRequest,
 } from "@/server/admin/requests-write-repo";
 import { hashSessionToken } from "@/server/admin/session";
@@ -39,6 +45,9 @@ import LoginPage from "./dang-nhap/page";
 import * as changePasswordActions from "./doi-mat-khau/actions";
 import ChangePasswordPage from "./doi-mat-khau/page";
 import ListPage from "./page";
+import * as accountActions from "./tai-khoan/actions";
+import NewAccountPage from "./tai-khoan/moi/page";
+import AccountsPage from "./tai-khoan/page";
 import * as updateActions from "./yeu-cau/[id]/actions";
 import DetailPage from "./yeu-cau/[id]/page";
 
@@ -46,17 +55,21 @@ vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/admin/accounts-repo", () => ({
   changeOwnPassword: vi.fn(),
+  createStaffAccount: vi.fn(),
   getActivePasswordHash: vi.fn(),
   listActiveTechnicians: vi.fn(),
+  listStaffAccounts: vi.fn(),
 }));
 vi.mock("@/server/admin/config", () => ({ adminAvailable: vi.fn() }));
 vi.mock("@/server/admin/requests-repo", () => ({
   countRequestsByStatus: vi.fn(),
+  getJob: vi.fn(),
   getRepairRequest: vi.fn(),
   listRepairRequests: vi.fn(),
 }));
 vi.mock("@/server/admin/requests-write-repo", () => ({
   assignRequest: vi.fn(),
+  updateJobProgress: vi.fn(),
   updateRepairRequest: vi.fn(),
 }));
 vi.mock("@/server/admin/sessions-repo", () => ({
@@ -103,6 +116,30 @@ function assignForm(overrides: Record<string, string> = {}): FormData {
     id: ID,
     assignee: "22222222-2222-4222-8222-222222222222",
     version: "2026-11-30T07:05:00.123456Z",
+    ...overrides,
+  };
+  for (const [name, value] of Object.entries(fields)) fd.set(name, value);
+  return fd;
+}
+
+function progressForm(overrides: Record<string, string> = {}): FormData {
+  const fd = new FormData();
+  const fields = {
+    id: ID,
+    to: "done",
+    version: "2026-11-30T07:05:00.123456Z",
+    ...overrides,
+  };
+  for (const [name, value] of Object.entries(fields)) fd.set(name, value);
+  return fd;
+}
+
+function accountForm(overrides: Record<string, string> = {}): FormData {
+  const fd = new FormData();
+  const fields = {
+    username: "forged.admin",
+    displayName: "Forged",
+    role: "admin",
     ...overrides,
   };
   for (const [name, value] of Object.entries(fields)) fd.set(name, value);
@@ -176,6 +213,48 @@ const ENTRY_POINTS: [string, () => Promise<unknown>][] = [
     () =>
       updateActions.assignRequestAction(ASSIGN_INITIAL_STATE, new FormData()),
   ],
+  [
+    "progressAction with a valid forged post",
+    () => updateActions.progressAction(PROGRESS_INITIAL_STATE, progressForm()),
+  ],
+  [
+    "progressAction with an invalid forged post",
+    () =>
+      updateActions.progressAction(
+        { status: "saved" },
+        progressForm({ id: "nope", to: "x" }),
+      ),
+  ],
+  [
+    "progressAction with an empty post",
+    () => updateActions.progressAction(PROGRESS_INITIAL_STATE, new FormData()),
+  ],
+  ["the accounts page", () => AccountsPage()],
+  ["the new account page", () => NewAccountPage()],
+  [
+    "createAccountAction with a valid forged post",
+    () =>
+      accountActions.createAccountAction(
+        CREATE_ACCOUNT_INITIAL_STATE,
+        accountForm(),
+      ),
+  ],
+  [
+    "createAccountAction with an invalid forged post",
+    () =>
+      accountActions.createAccountAction(
+        { status: "idle" },
+        accountForm({ username: "Bad Name", role: "x" }),
+      ),
+  ],
+  [
+    "createAccountAction with an empty post",
+    () =>
+      accountActions.createAccountAction(
+        CREATE_ACCOUNT_INITIAL_STATE,
+        new FormData(),
+      ),
+  ],
   // Login, not a 404: a stranger must not learn which admin URLs exist.
   ["an unknown admin URL", () => UnknownPage()],
   ["the change password page", () => ChangePasswordPage()],
@@ -242,11 +321,15 @@ const STRANGERS: [string, () => void, boolean][] = [
 function expectNoDataAccess(): void {
   for (const query of [
     countRequestsByStatus,
+    getJob,
     getRepairRequest,
     listRepairRequests,
     updateRepairRequest,
     assignRequest,
+    updateJobProgress,
     listActiveTechnicians,
+    listStaffAccounts,
+    createStaffAccount,
     getActivePasswordHash,
     changeOwnPassword,
     createSessionRow,
@@ -420,3 +503,41 @@ describe("an account that must change its password", () => {
     );
   });
 });
+
+// Only an admin manages accounts: a live collaborator or technician gets a 404
+// from the pages and not_found from the action, and nothing is read or written.
+describe.each(["collaborator", "technician"] as const)(
+  "a signed-in %s",
+  (role) => {
+    beforeEach(() => {
+      sendCookie(TOKEN);
+      vi.mocked(findValidSession).mockResolvedValue({ ...ACCOUNT, role });
+    });
+
+    it.each([
+      ["the accounts page", () => AccountsPage()],
+      ["the new account page", () => NewAccountPage()],
+    ])("gets a 404 from %s, with no data access", async (_name, enter) => {
+      await expect(enter()).rejects.toMatchObject({
+        digest: expect.stringMatching(/^NEXT_HTTP_ERROR_FALLBACK;404/),
+      });
+
+      expect(listStaffAccounts).not.toHaveBeenCalled();
+      expectNoDataAccess();
+    });
+
+    it("gets not_found from createAccountAction without reading the form", async () => {
+      await expect(
+        accountActions.createAccountAction(
+          CREATE_ACCOUNT_INITIAL_STATE,
+          accountForm(),
+        ),
+      ).resolves.toEqual({
+        status: "not_found",
+        values: { username: "", displayName: "", role: "" },
+      });
+
+      expectNoDataAccess();
+    });
+  },
+);

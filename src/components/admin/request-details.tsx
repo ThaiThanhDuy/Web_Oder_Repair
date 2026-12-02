@@ -27,7 +27,8 @@ export interface RequestDetailsData {
   preferredTime: string | null;
   status: RequestStatus;
   description: string | null;
-  consentAt: Date;
+  /** Left out for the technician's job view: consent time is not theirs to see. */
+  consentAt?: Date;
 }
 
 /** Who it is, how it stands, and the one-tap call. */
@@ -84,11 +85,13 @@ export function RequestInfo({ request }: { request: RequestDetailsData }) {
             {request.description ?? "—"}
           </span>
         </Row>
-        <Row term="Đồng ý liên hệ lúc">
-          <time dateTime={request.consentAt.toISOString()}>
-            {formatDateTimeVn(request.consentAt)}
-          </time>
-        </Row>
+        {request.consentAt && (
+          <Row term="Đồng ý liên hệ lúc">
+            <time dateTime={request.consentAt.toISOString()}>
+              {formatDateTimeVn(request.consentAt)}
+            </time>
+          </Row>
+        )}
       </dl>
     </section>
   );
