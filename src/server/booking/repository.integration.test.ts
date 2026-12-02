@@ -55,6 +55,7 @@ describe("insertRepairRequest", () => {
         id,
         status: "new",
         adminNote: null,
+        assignedTo: null,
         consentAt: now,
         createdAt: expect.any(Date),
         updatedAt: expect.any(Date),
@@ -66,6 +67,7 @@ describe("insertRepairRequest", () => {
         requestId: id,
         fromStatus: null,
         toStatus: "new",
+        actorId: null,
         changedAt: expect.any(Date),
       },
     ]);
