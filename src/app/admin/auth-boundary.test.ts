@@ -10,12 +10,23 @@ import {
   CHANGE_PASSWORD_INITIAL_STATE,
   UPDATE_INITIAL_STATE,
 } from "@/lib/admin";
-import { PROGRESS_INITIAL_STATE } from "@/lib/staff";
-import { CREATE_ACCOUNT_INITIAL_STATE } from "@/lib/staff";
+import {
+  ACCOUNT_EDIT_INITIAL_STATE,
+  CREATE_ACCOUNT_INITIAL_STATE,
+  DISABLE_INITIAL_STATE,
+  PROGRESS_INITIAL_STATE,
+  RESET_PASSWORD_INITIAL_STATE,
+} from "@/lib/staff";
+import {
+  resetAccountPassword,
+  setAccountDisabled,
+  updateStaffAccount,
+} from "@/server/admin/account-admin-repo";
 import {
   changeOwnPassword,
   createStaffAccount,
   getActivePasswordHash,
+  getStaffAccount,
   listActiveTechnicians,
   listStaffAccounts,
 } from "@/server/admin/accounts-repo";
@@ -46,6 +57,7 @@ import * as changePasswordActions from "./doi-mat-khau/actions";
 import ChangePasswordPage from "./doi-mat-khau/page";
 import ListPage from "./page";
 import * as accountActions from "./tai-khoan/actions";
+import AccountDetailPage from "./tai-khoan/[id]/page";
 import NewAccountPage from "./tai-khoan/moi/page";
 import AccountsPage from "./tai-khoan/page";
 import * as updateActions from "./yeu-cau/[id]/actions";
@@ -53,10 +65,16 @@ import DetailPage from "./yeu-cau/[id]/page";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/server/admin/account-admin-repo", () => ({
+  resetAccountPassword: vi.fn(),
+  setAccountDisabled: vi.fn(),
+  updateStaffAccount: vi.fn(),
+}));
 vi.mock("@/server/admin/accounts-repo", () => ({
   changeOwnPassword: vi.fn(),
   createStaffAccount: vi.fn(),
   getActivePasswordHash: vi.fn(),
+  getStaffAccount: vi.fn(),
   listActiveTechnicians: vi.fn(),
   listStaffAccounts: vi.fn(),
 }));
@@ -142,6 +160,13 @@ function accountForm(overrides: Record<string, string> = {}): FormData {
     role: "admin",
     ...overrides,
   };
+  for (const [name, value] of Object.entries(fields)) fd.set(name, value);
+  return fd;
+}
+
+function targetForm(overrides: Record<string, string> = {}): FormData {
+  const fd = new FormData();
+  const fields = { id: ID, confirm: "yes", ...overrides };
   for (const [name, value] of Object.entries(fields)) fd.set(name, value);
   return fd;
 }
@@ -255,6 +280,59 @@ const ENTRY_POINTS: [string, () => Promise<unknown>][] = [
         new FormData(),
       ),
   ],
+  [
+    "an account detail page",
+    () => AccountDetailPage({ params: Promise.resolve({ id: ID }) }),
+  ],
+  [
+    "an account detail page with a junk id",
+    () => AccountDetailPage({ params: Promise.resolve({ id: "'; --" }) }),
+  ],
+  [
+    "updateAccountAction with a valid forged post",
+    () =>
+      accountActions.updateAccountAction(
+        ACCOUNT_EDIT_INITIAL_STATE,
+        accountForm({ id: ID }),
+      ),
+  ],
+  [
+    "updateAccountAction with an empty post",
+    () =>
+      accountActions.updateAccountAction(
+        ACCOUNT_EDIT_INITIAL_STATE,
+        new FormData(),
+      ),
+  ],
+  [
+    "resetPasswordAction with a valid forged post",
+    () =>
+      accountActions.resetPasswordAction(
+        RESET_PASSWORD_INITIAL_STATE,
+        targetForm(),
+      ),
+  ],
+  [
+    "resetPasswordAction with an empty post",
+    () =>
+      accountActions.resetPasswordAction(
+        RESET_PASSWORD_INITIAL_STATE,
+        new FormData(),
+      ),
+  ],
+  [
+    "setDisabledAction with a valid forged post",
+    () =>
+      accountActions.setDisabledAction(
+        DISABLE_INITIAL_STATE,
+        targetForm({ disabled: "1" }),
+      ),
+  ],
+  [
+    "setDisabledAction with an empty post",
+    () =>
+      accountActions.setDisabledAction(DISABLE_INITIAL_STATE, new FormData()),
+  ],
   // Login, not a 404: a stranger must not learn which admin URLs exist.
   ["an unknown admin URL", () => UnknownPage()],
   ["the change password page", () => ChangePasswordPage()],
@@ -329,7 +407,11 @@ function expectNoDataAccess(): void {
     updateJobProgress,
     listActiveTechnicians,
     listStaffAccounts,
+    getStaffAccount,
     createStaffAccount,
+    updateStaffAccount,
+    resetAccountPassword,
+    setAccountDisabled,
     getActivePasswordHash,
     changeOwnPassword,
     createSessionRow,
@@ -517,12 +599,47 @@ describe.each(["collaborator", "technician"] as const)(
     it.each([
       ["the accounts page", () => AccountsPage()],
       ["the new account page", () => NewAccountPage()],
+      [
+        "an account detail page",
+        () => AccountDetailPage({ params: Promise.resolve({ id: ID }) }),
+      ],
     ])("gets a 404 from %s, with no data access", async (_name, enter) => {
       await expect(enter()).rejects.toMatchObject({
         digest: expect.stringMatching(/^NEXT_HTTP_ERROR_FALLBACK;404/),
       });
 
       expect(listStaffAccounts).not.toHaveBeenCalled();
+      expectNoDataAccess();
+    });
+
+    it.each([
+      [
+        "updateAccountAction",
+        () =>
+          accountActions.updateAccountAction(
+            ACCOUNT_EDIT_INITIAL_STATE,
+            accountForm({ id: ID }),
+          ),
+      ],
+      [
+        "resetPasswordAction",
+        () =>
+          accountActions.resetPasswordAction(
+            RESET_PASSWORD_INITIAL_STATE,
+            targetForm(),
+          ),
+      ],
+      [
+        "setDisabledAction",
+        () =>
+          accountActions.setDisabledAction(
+            DISABLE_INITIAL_STATE,
+            targetForm({ disabled: "1" }),
+          ),
+      ],
+    ])("gets not_found from %s with no data access", async (_name, enter) => {
+      await expect(enter()).resolves.toEqual({ status: "not_found" });
+
       expectNoDataAccess();
     });
 
