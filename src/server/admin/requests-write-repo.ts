@@ -137,8 +137,8 @@ export async function assignRequest(
  * A technician moves their own job along `TECH_TRANSITIONS`. The row must be in
  * their scope; anything else answers like an unknown id and writes nothing.
  * The acting account is locked `for share` first (accounts before requests) and
- * must still be active, so a request in flight while the account is disabled
- * cannot reopen a kept done job.
+ * must still be an active technician, so a request in flight while the account
+ * is disabled or changed to another role cannot reopen a kept done job.
  */
 export async function updateJobProgress(
   input: { id: string; toStatus: RequestStatus; version: string },
@@ -156,6 +156,7 @@ export async function updateJobProgress(
           and(
             eq(staffAccounts.id, ctx.actorId),
             isNull(staffAccounts.disabledAt),
+            eq(staffAccounts.role, "technician"),
           ),
         )
         .for("share");

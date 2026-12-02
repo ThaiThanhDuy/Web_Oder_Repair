@@ -134,6 +134,9 @@ the owner runs the CLI once**, so do both steps in one sitting:
 1. `docker compose up -d --build`; check `docker compose ps -a` (`migrate` is `Exited (0)`).
 2. `docker compose run --rm --no-deps migrate node scripts/staff-admin.mjs`, then log in and create
    the other accounts. Remove `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` from `.env`.
+   Choose a new password for the first admin; do not reuse the old env admin password. Compose no longer
+   passes `ADMIN_*` to the app, so the "ignored" warning will not show in the Docker deploy: remove
+   `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` from `.env` by hand.
 
 ### Local `npm start` (production mode over plain http)
 - `FORM_TOKEN_SECRET` must be your own value (`openssl rand -hex 32`). Production mode rejects the

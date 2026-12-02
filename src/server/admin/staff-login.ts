@@ -60,6 +60,16 @@ export const loginLimiters: {
   }),
 };
 
+/**
+ * Wrong current passwords at the own-password-change form, keyed by account id
+ * (`pwchange:<accountId>`). Separate from the login limiters: anonymous failed
+ * logins for a username must not lock that user out of changing the password.
+ */
+export const passwordChangeLimiter: RateLimiter = createRateLimiter({
+  limit: LOGIN_LIMITS.accountFailures,
+  windowMs: LOGIN_LIMITS.accountWindowMs,
+});
+
 /** Bounds the CPU and memory that argon2 can take at once. */
 export const loginGate = createGate(LOGIN_LIMITS.maxConcurrent);
 

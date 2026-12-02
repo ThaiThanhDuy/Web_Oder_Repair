@@ -196,12 +196,13 @@ describe("write repo transactions: updateJobProgress", () => {
     ]);
     expect(statements[1]).toContain('from "staff_accounts"');
     expect(statements[1]).toContain('"disabled_at" is null');
+    expect(statements[1]).toContain('"role" = $');
     expect(statements[1]).toMatch(/ for share$/);
     expect(statements[2]).toMatch(/ for update of "repair_requests"$/);
     expect(statements[4]).toContain('insert into "request_status_events"');
   });
 
-  it("writes nothing and never locks the request when the actor is not active", async () => {
+  it("writes nothing and never locks the request when the actor is disabled or no longer a technician", async () => {
     const { db, statements, kinds } = fakeDb(undefined, [[]]);
 
     await expect(

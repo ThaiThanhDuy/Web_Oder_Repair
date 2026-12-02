@@ -5,6 +5,7 @@ import {
   repairRequests,
   requestAssignmentEvents,
   requestStatusEvents,
+  staffAccounts,
 } from "@/server/db/schema";
 import type { DbTx } from "@/server/db/types";
 import { setAccountDisabled, updateStaffAccount } from "./account-admin-repo";
@@ -150,6 +151,33 @@ describe("assigning against disabling the same technician", () => {
 
       // The repository refuses work for a disabled account.
       expect(outcome).toBe("not_found");
+    });
+  });
+
+  it("a technician changed to another role meanwhile cannot reopen a kept done job", async () => {
+    await withRollback(async (tx) => {
+      const { one, desk } = await setup(tx, "done");
+      const id = await seedRequest(tx, { status: "done", assignedTo: one });
+      await tx
+        .insert(requestStatusEvents)
+        .values({ requestId: id, toStatus: "done" });
+      const version = (await getJob(id, assignedScope(one), tx))!.version;
+      // Role changed in the same transaction; the job row is left assigned, so
+      // only the actor lock can refuse the move.
+      await tx
+        .update(staffAccounts)
+        .set({ role: "collaborator" })
+        .where(eq(staffAccounts.id, one));
+
+      const outcome = await updateJobProgress(
+        { id, toStatus: "in_progress", version },
+        desk(one),
+        tx,
+      );
+
+      expect(outcome).toBe("not_found");
+      expect((await stateOf(tx, id)).status).toBe("done");
+      expect((await countOf(tx, id)).status).toBe(1);
     });
   });
 });

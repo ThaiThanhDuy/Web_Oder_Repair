@@ -14,6 +14,7 @@ import {
   LOGIN_LIMITS,
   loginGate,
   loginLimiters,
+  passwordChangeLimiter,
   verifyStoredPassword,
 } from "@/server/admin/staff-login";
 import { changePasswordAction } from "./actions";
@@ -55,6 +56,7 @@ const REDIRECT_TO_ADMIN = {
 beforeEach(() => {
   vi.resetAllMocks();
   loginLimiters.account.reset();
+  passwordChangeLimiter.reset();
   vi.mocked(requireAdmin).mockResolvedValue({
     ...TEST_SESSION,
     mustChangePassword: true,
@@ -131,7 +133,7 @@ describe("changePasswordAction", () => {
     expect(changeOwnPassword).not.toHaveBeenCalled();
   });
 
-  it("refuses a wrong current password and records it on the account limiter", async () => {
+  it("refuses a wrong current password and records it on the password-change limiter", async () => {
     vi.mocked(verifyStoredPassword).mockResolvedValue(false);
 
     expect(await submit()).toEqual({ status: "wrong_current" });
@@ -139,13 +141,42 @@ describe("changePasswordAction", () => {
     expect(changeOwnPassword).not.toHaveBeenCalled();
     expect(hashAdminPassword).not.toHaveBeenCalled();
     expect(jar.set).not.toHaveBeenCalled();
-    // The same counter as the login of this username.
-    const key = `user:${TEST_SESSION.username}`;
+    const key = `pwchange:${TEST_SESSION.accountId}`;
     for (let i = 1; i < LOGIN_LIMITS.accountFailures; i += 1) {
-      expect(loginLimiters.account.isAllowed(key, Date.now())).toBe(true);
-      loginLimiters.account.record(key, Date.now());
+      expect(passwordChangeLimiter.isAllowed(key, Date.now())).toBe(true);
+      passwordChangeLimiter.record(key, Date.now());
     }
-    expect(loginLimiters.account.isAllowed(key, Date.now())).toBe(false);
+    expect(passwordChangeLimiter.isAllowed(key, Date.now())).toBe(false);
+    // Not the login counter of this username.
+    const loginKey = `user:${TEST_SESSION.username}`;
+    expect(loginLimiters.account.isAllowed(loginKey, Date.now())).toBe(true);
+  });
+
+  it("ignores anonymous failed logins for the same username", async () => {
+    const loginKey = `user:${TEST_SESSION.username}`;
+    for (let i = 0; i < LOGIN_LIMITS.accountFailures + 5; i += 1) {
+      loginLimiters.account.record(loginKey, Date.now());
+    }
+    expect(loginLimiters.account.isAllowed(loginKey, Date.now())).toBe(false);
+
+    await expect(submit()).rejects.toMatchObject(REDIRECT_TO_ADMIN);
+
+    expect(verifyStoredPassword).toHaveBeenCalledOnce();
+  });
+
+  it("does not limit other accounts after one account is limited", async () => {
+    vi.mocked(verifyStoredPassword).mockResolvedValue(false);
+    for (let i = 0; i < LOGIN_LIMITS.accountFailures; i += 1) {
+      await submit();
+    }
+    expect(await submit()).toEqual({ status: "rate_limited" });
+
+    vi.mocked(requireAdmin).mockResolvedValue({
+      ...TEST_SESSION,
+      accountId: "22222222-2222-4222-8222-222222222222",
+      mustChangePassword: true,
+    });
+    expect(await submit()).toEqual({ status: "wrong_current" });
   });
 
   it("answers rate_limited on the 11th wrong attempt, without verifying", async () => {

@@ -18,7 +18,7 @@ import {
 } from "@/server/admin/session";
 import {
   loginGate,
-  loginLimiters,
+  passwordChangeLimiter,
   verifyStoredPassword,
 } from "@/server/admin/staff-login";
 
@@ -33,10 +33,11 @@ export async function changePasswordAction(
 
   try {
     const now = Date.now();
-    // Same counter as the login of this username: a stolen session cannot
-    // guess the current password more often than a stranger could.
-    const key = `user:${session.username}`;
-    if (!loginLimiters.account.isAllowed(key, now)) {
+    // Own counter per account, same limit as a login: a stolen session cannot
+    // guess the current password more often than a stranger could, and failed
+    // anonymous logins cannot lock the real user out of this form.
+    const key = `pwchange:${session.accountId}`;
+    if (!passwordChangeLimiter.isAllowed(key, now)) {
       console.warn("admin: password change rate limited");
       return { status: "rate_limited" };
     }
@@ -47,7 +48,7 @@ export async function changePasswordAction(
       const stored = await getActivePasswordHash(session.accountId);
       if (stored === null) return { status: "server_error" };
       if (!(await verifyStoredPassword(form.data.current, stored))) {
-        loginLimiters.account.record(key, now);
+        passwordChangeLimiter.record(key, now);
         return { status: "wrong_current" };
       }
       passwordHash = await hashAdminPassword(form.data.next);

@@ -159,6 +159,8 @@ anonymise it in one transaction. Disable it in the admin first (so open jobs are
 `UPDATE 1`: type `commit;`. Anything else: type `rollback;`. The new `password_hash` is not a valid
 hash, so no password can ever match it. Find the id in the admin ("Tài khoản", account page address)
 or with `select id, username, display_name, role from staff_accounts;` (output is personal data).
+An admin must reset the password of an anonymised account before re-enabling it; otherwise every login
+attempt logs "admin: stored password hash invalid".
 Deleting the row (`delete from staff_accounts where id = :'sid'`) only works once no request history
 refers to it, which in practice means after the retention period. Backups keep the old values until
 they are deleted.
