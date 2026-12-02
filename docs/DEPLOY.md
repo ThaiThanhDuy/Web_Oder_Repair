@@ -17,7 +17,8 @@
   network: otherwise Docker's userland proxy forwards IPv6, every IPv6 visitor arrives with the same
   internal address, and they all share one per-IP quota.
 - Firewall: open `80/tcp`, `443/tcp` and `443/udp`. Caddy gets and renews the HTTPS certificate itself.
-- Optional, for the admin login: `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` ([Admin](#admin)).
+- Staff logins are database accounts, not env values. After the first start, create the first admin with
+  the CLI ([Admin](#admin)). `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` are retired: remove them from `.env`.
 - `TRUSTED_PROXY_HOPS` is fixed to `1` in `compose.yaml` (a `.env` value has no effect). Do not change
   it. A CDN or second proxy in front of Caddy is not supported by this setup.
 - Local dev: add the `FORM_TOKEN_SECRET` and `# TRUSTED_PROXY_HOPS=0` lines from `env.example`
@@ -91,27 +92,48 @@ On a server that is already running, apply it with `docker compose restart caddy
 - It trusts the database clock: keep NTP on. A clock far ahead deletes data too early.
 
 ## Admin
-One account at `/admin`: repair requests by status, one-tap call, status and internal note, status
-history. It is optional. If `ADMIN_USERNAME` or `ADMIN_PASSWORD_HASH` is missing or invalid, only
-the admin is off: the public site, booking and `/api/health` keep working. The login page still
-opens; submitting it shows "Tài khoản quản trị chưa được cấu hình trên máy chủ." and the app log
-names what is wrong, once per start: `admin: disabled (invalid or missing: ...)`.
+Staff log in at `/admin` with accounts stored in the database (table `staff_accounts`). Three roles:
+- **Quản trị viên (admin):** all requests, status and internal note, assign technicians, manage accounts.
+- **Cộng tác viên (collaborator):** all requests, one-tap call, status and internal note, assign
+  technicians. No account pages.
+- **Thợ (technician):** only requests assigned to them (name, phone, address, description), and only
+  progress (in progress, done). No internal note, no history, no other pages. A request assigned to
+  someone else, or done/cancelled for more than 3 days, is gone from their view.
 
-- `ADMIN_USERNAME`: 3-32 characters from `a-z`, `0-9`, `.`, `_`, `-`. Capital letters and spaces at
-  either end are ignored, here and at login.
-- `ADMIN_PASSWORD_HASH`: printed by the hash command below. The password must be 12-128 characters.
-  The command takes no arguments, needs an interactive terminal, asks twice and shows nothing while
-  you type. The value has no `$`, so it needs no quotes or escaping.
-- **Never** put the password itself in an env file or on a command line. Keep the hash secret too:
-  whoever has it can try to guess the password offline.
+An admin creates, edits, resets, disables and enables accounts under "Tài khoản". A new or reset
+account gets a temporary password shown once; the person must choose their own at first login.
+The environment admin (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`) is **retired**: the app ignores both and
+logs `admin: ADMIN_USERNAME and ADMIN_PASSWORD_HASH are ignored (staff accounts are in the database)`
+once per start if they are still set. Remove them from `.env` and from exported variables.
 
-### Local setup
-1. Start and migrate the dev database: `npm run db:up`, then `npm run db:migrate`.
-2. Run `npm run --silent admin:hash` and copy **only** the `ADMIN_PASSWORD_HASH=...` line. (Without
-   `--silent`, npm also prints its own header lines.)
-3. Open `.env` in an editor (if there is none, first copy `env.example` to `.env`). Add
-   `ADMIN_USERNAME=<name>` and the copied line.
-4. Restart `npm run dev` and open `http://localhost:3000/admin`.
+### Bootstrap CLI (first admin and lockout recovery)
+`staff:admin` is the only way to create the first admin, and the recovery path when every admin is
+locked out or has forgotten the password. It asks for a user name (3-32 characters from `a-z`, `0-9`,
+`.`, `_`, `-`; capitals and spaces at the ends are ignored), a display name (1-60 characters) and the
+password twice (12-128 characters, at least 6 different ones; nothing is shown while you type).
+- If the user name is new, it creates an active **admin** who does not have to change the password.
+- If it exists (any role, also disabled), the account becomes an active **admin** with the new
+  password, and its sessions end. A technician's open jobs become unassigned (with a history entry);
+  done jobs keep the name.
+- It takes no arguments, needs an interactive terminal (a TTY: no pipe, no `-T`, no redirect) and
+  prints no password or hash. **Never** put the password on a command line or in an env file.
+
+Production (Docker; with `ssh host '<command>'` add `-t`):
+
+    docker compose build migrate        # only if the image is older than this version
+    docker compose run --rm --no-deps migrate node scripts/staff-admin.mjs
+
+`db` must be running (`docker compose up -d` first). Dev: `npm run db:up`, `npm run db:migrate`, then
+`npm run staff:admin`. After it prints `admin account created` or `updated`, log in at `/admin`.
+
+### Upgrade from the single env admin
+Migrations `0005_staff_roles` (new tables and nullable columns only; request rows and their
+retention dates do not change) and `0006_staff_sessions` (**deletes every existing admin session**,
+drops the old credential tag) are applied by `migrate`. After the upgrade **nobody can log in until
+the owner runs the CLI once**, so do both steps in one sitting:
+1. `docker compose up -d --build`; check `docker compose ps -a` (`migrate` is `Exited (0)`).
+2. `docker compose run --rm --no-deps migrate node scripts/staff-admin.mjs`, then log in and create
+   the other accounts. Remove `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` from `.env`.
 
 ### Local `npm start` (production mode over plain http)
 - `FORM_TOKEN_SECRET` must be your own value (`openssl rand -hex 32`). Production mode rejects the
@@ -120,59 +142,53 @@ names what is wrong, once per start: `admin: disabled (invalid or missing: ...)`
   Chrome was tested); Safari may not, and login then ends on the login page again. Do not expect it
   to work on any other `http://` address. Use `npm run dev` (its cookie is not `Secure`) or HTTPS.
 
-### Production setup
-The server must already run a version with the admin: `docker compose up -d --build`
-([Start or update](#start-or-update); it also creates the session table).
+### Passwords
+- Own password: "Đổi mật khẩu" in the admin. It ends all the account's sessions and signs this device in again.
+- Forgotten by a non-admin: an admin resets it ("Đặt lại mật khẩu"), which shows a new temporary
+  password once and ends that account's sessions.
+- Forgotten by the last admin, or every admin: run the [CLI](#bootstrap-cli-first-admin-and-lockout-recovery).
+- An admin cannot change their own role, disable or reset themselves, and the last active admin can
+  never be removed or demoted.
 
-1. `docker compose build migrate`
-2. In an interactive terminal (with `ssh host '<command>'`, add `-t`):
+### Disable or delete a staff account
+- **Disable** ("Khóa tài khoản", for a person who left): immediate. Sessions end, login is refused, and
+  the next request of an open session is rejected. A technician's open jobs become unassigned with a
+  history entry. Names stay on past history. "Mở khóa" enables it again but does not restore jobs.
+- **Delete:** not in the admin. The row cannot be deleted while request history refers to it. To
+  remove a person's name, anonymise the account: see "Staff accounts" in
+  [DATA-REQUESTS.md](DATA-REQUESTS.md).
 
-       docker compose run --rm --no-deps migrate node scripts/admin-hash.mjs
-
-   Do not add `-T`, pipe or redirect. Copy only the `ADMIN_PASSWORD_HASH=...` line.
-3. Add `ADMIN_USERNAME=<name>` and that line to `.env` next to `compose.yaml`.
-4. `docker compose up -d app` recreates the app with the new values. `docker compose restart app`
-   does **not** read `.env` again. A variable exported in the shell wins over `.env`.
-5. Open `https://$SITE_DOMAIN/admin` and log in.
-
-### Change the password or user name
-Make a new hash (production steps 1-2, or local step 2), replace the line in `.env` (or edit
-`ADMIN_USERNAME`), then run `docker compose up -d app` (local: restart the app). Once the app runs
-with the new values, every earlier session is rejected. No SQL is needed.
-
-### Log out devices without a password change
-- In the admin, bottom of the list page: "Đăng xuất mọi thiết bị" (this device too). The
-  "Đăng xuất" button at the top ends only this device's session.
-- Or on the server, effective from the next request:
+### Log out everyone
+- "Đăng xuất mọi thiết bị" at the bottom of the list page ends only **your own** sessions.
+  "Đăng xuất" at the top ends this device's session.
+- To end every session of every account, on the server, effective from the next request:
 
       docker compose exec db psql -U app -d app -c "delete from admin_sessions;"        # production
       docker compose -f compose.dev.yaml exec db psql -U app -d app_dev -c "delete from admin_sessions;"   # dev
 
-- If someone else may know the password, change it: logging devices out does not stop a new login.
 - A database restore can bring back sessions that were ended after the backup date. Run the
   command above after a restore.
-
-### Disable the admin
-Remove both lines from `.env` (and any exported variables), then `docker compose up -d app`. This
-does not delete sessions: putting the same two lines back makes unexpired ones work again. To end
-them for good, also run the `delete from admin_sessions;` command above.
 
 ### Session length
 A login lasts at most 30 days, and ends earlier after 7 days without use. The time of last use is
 saved at most once an hour, so this can happen up to an hour early. Each device logs in separately.
 
 ### Lockout (too many failed logins)
-- Only failed logins count: 10 per client address (IPv6: per /64) in 15 minutes, and 400 from all
-  addresses together in 60 minutes. Each period starts at its first counted failure. Without a
-  trusted proxy (local runs), all clients share one per-address quota.
-- Over a limit, new logins (from that address, or from every address for the shared limit) are
-  refused even with the right password, and the app logs `admin: login rate limited`. The page says
-  the wait can be up to 60 minutes (the per-address limit alone lasts at most 15).
-- Phones and computers already logged in keep working. A stranger needs about 10 or more addresses
-  within an hour to reach the limit for all addresses.
+- Only failed logins count: 10 per client address (IPv6: per /64) in 15 minutes, 10 per user name in
+  15 minutes, and 400 from all addresses together in 60 minutes. Each period starts at its first
+  counted failure. Without a trusted proxy (local runs), all clients share one per-address quota.
+- Over a limit, new logins are refused even with the right password, and the app logs
+  `admin: login rate limited`. The page says the wait can be up to 60 minutes.
+- **Known devices:** a browser that logged in successfully keeps a 180-day cookie (`SameSite=Strict`,
+  HttpOnly) that exempts that user name from the per-user-name and the all-address limits, so a
+  stranger cannot lock staff out of their own phones. It does not log anyone in, and the per-address
+  limit still applies. A new phone, a cleared browser or an expired cookie is **not** exempt and can
+  be locked out for up to an hour: wait, or run `docker compose restart app`.
+- Phones and computers already logged in keep working.
 - `docker compose restart app` clears the counters at once (the booking rate limits too).
 - At most 2 passwords are checked at the same time; a further attempt shows "Hệ thống đang bận"
   and can be retried after a few seconds.
+- If an account's password is lost, the limits do not matter: use the CLI above.
 
 ### Fallback: list requests with psql
 If the admin cannot be used:

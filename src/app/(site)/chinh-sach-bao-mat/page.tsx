@@ -73,10 +73,11 @@ export default function PrivacyPolicyPage() {
       <PolicySection title="Thời gian lưu giữ">
         <p>
           Mỗi yêu cầu được lưu tối đa 24 tháng kể từ lần cập nhật gần nhất (ví
-          dụ: khi đổi trạng thái hoặc sửa thông tin theo đề nghị của bạn), dù
-          yêu cầu đã hoàn tất hay chưa. Sau thời hạn này, hệ thống tự động xóa
-          hẳn yêu cầu cùng lịch sử trạng thái của nó. Việc xóa chạy mỗi ngày một
-          lần, nên dữ liệu có thể còn thêm khoảng một ngày sau khi hết hạn.
+          dụ: khi đổi trạng thái, giao việc cho thợ hoặc sửa thông tin theo đề
+          nghị của bạn), dù yêu cầu đã hoàn tất hay chưa. Sau thời hạn này, hệ
+          thống tự động xóa hẳn yêu cầu cùng lịch sử trạng thái của nó. Việc xóa
+          chạy mỗi ngày một lần, nên dữ liệu có thể còn thêm khoảng một ngày sau
+          khi hết hạn.
         </p>
         <p>
           Bản sao lưu cơ sở dữ liệu được tạo trước thời điểm xóa vẫn có thể chứa
@@ -86,11 +87,42 @@ export default function PrivacyPolicyPage() {
 
       <PolicySection title="Ai xem được dữ liệu">
         <p>
-          Chỉ người quản lý của {siteConfig.name} xem được yêu cầu của bạn, sau
-          khi đăng nhập vào trang quản trị. Người quản lý có thể cập nhật trạng
-          thái và thêm ghi chú nội bộ vào yêu cầu; lịch sử trạng thái được lưu
-          cùng yêu cầu và bị xóa cùng yêu cầu. Ghi chú nội bộ cũng là dữ liệu
+          Nhân viên của {siteConfig.name} xem yêu cầu của bạn qua trang quản trị
+          có đăng nhập, theo ba mức quyền:
+        </p>
+        <ul className="list-disc space-y-1 pl-6">
+          <li>
+            Quản trị viên: xem mọi yêu cầu, cập nhật trạng thái và ghi chú nội
+            bộ, giao việc cho thợ, quản lý tài khoản nhân viên.
+          </li>
+          <li>
+            Cộng tác viên: xem mọi yêu cầu, gọi điện cho bạn, cập nhật trạng
+            thái và ghi chú nội bộ, giao việc cho thợ.
+          </li>
+          <li>
+            Thợ: chỉ xem các yêu cầu được giao cho mình, gồm họ tên, số điện
+            thoại, địa chỉ và nội dung yêu cầu, để liên hệ và đến sửa; thợ cập
+            nhật tiến độ (đang sửa, hoàn thành). Thợ không xem được ghi chú nội
+            bộ. Khi yêu cầu được giao cho người khác, thợ trước đó không xem
+            được nữa; yêu cầu đã hoàn thành hoặc đã hủy chỉ còn hiện với thợ
+            trong 3 ngày.
+          </li>
+        </ul>
+        <p>
+          Tài khoản nhân viên bị khóa mất quyền truy cập ngay. Hệ thống ghi lại
+          ai đã đổi trạng thái hoặc giao việc; lịch sử này được lưu cùng yêu cầu
+          và bị xóa cùng yêu cầu. Ghi chú nội bộ và lịch sử này cũng là dữ liệu
           bạn có thể yêu cầu xem.
+        </p>
+        <p>
+          Khi nhân viên gọi điện cho bạn, số điện thoại của bạn sẽ có trong nhật
+          ký cuộc gọi trên điện thoại của họ.
+        </p>
+        <p>
+          Ngoài trang quản trị, người có quyền truy cập máy chủ, cơ sở dữ liệu
+          hoặc bản sao lưu cũng có thể xem dữ liệu: người quản lý kỹ thuật của{" "}
+          {siteConfig.name} (ví dụ khi xử lý yêu cầu xem, sửa hoặc xóa dữ liệu
+          của bạn) và nhà cung cấp dịch vụ máy chủ nơi đặt hệ thống.
         </p>
       </PolicySection>
 

@@ -172,13 +172,23 @@ describe("Privacy policy page", () => {
       titles.indexOf("Chia sẻ dữ liệu") - 1,
     );
     for (const sentence of [
-      "Chỉ người quản lý của Điện Nước 24/7 xem được yêu cầu của bạn, sau khi đăng nhập vào trang quản trị.",
-      "Người quản lý có thể cập nhật trạng thái và thêm ghi chú nội bộ vào yêu cầu;",
-      "lịch sử trạng thái được lưu cùng yêu cầu và bị xóa cùng yêu cầu.",
-      "Ghi chú nội bộ cũng là dữ liệu bạn có thể yêu cầu xem.",
+      "Nhân viên của Điện Nước 24/7 xem yêu cầu của bạn qua trang quản trị có đăng nhập, theo ba mức quyền:",
+      "Quản trị viên: xem mọi yêu cầu, cập nhật trạng thái và ghi chú nội bộ, giao việc cho thợ, quản lý tài khoản nhân viên.",
+      "Cộng tác viên: xem mọi yêu cầu, gọi điện cho bạn, cập nhật trạng thái và ghi chú nội bộ, giao việc cho thợ.",
+      "Thợ: chỉ xem các yêu cầu được giao cho mình, gồm họ tên, số điện thoại, địa chỉ và nội dung yêu cầu, để liên hệ và đến sửa; thợ cập nhật tiến độ (đang sửa, hoàn thành).",
+      "Thợ không xem được ghi chú nội bộ.",
+      "Khi yêu cầu được giao cho người khác, thợ trước đó không xem được nữa; yêu cầu đã hoàn thành hoặc đã hủy chỉ còn hiện với thợ trong 3 ngày.",
+      "Tài khoản nhân viên bị khóa mất quyền truy cập ngay.",
+      "Hệ thống ghi lại ai đã đổi trạng thái hoặc giao việc; lịch sử này được lưu cùng yêu cầu và bị xóa cùng yêu cầu.",
+      "Ghi chú nội bộ và lịch sử này cũng là dữ liệu bạn có thể yêu cầu xem.",
+      "Khi nhân viên gọi điện cho bạn, số điện thoại của bạn sẽ có trong nhật ký cuộc gọi trên điện thoại của họ.",
+      "Ngoài trang quản trị, người có quyền truy cập máy chủ, cơ sở dữ liệu hoặc bản sao lưu cũng có thể xem dữ liệu: người quản lý kỹ thuật của Điện Nước 24/7 (ví dụ khi xử lý yêu cầu xem, sửa hoặc xóa dữ liệu của bạn) và nhà cung cấp dịch vụ máy chủ nơi đặt hệ thống.",
     ]) {
       expect(section).toHaveTextContent(sentence);
     }
+    expect(section).toHaveTextContent("Quản trị viên:");
+    expect(section!.querySelectorAll("li")).toHaveLength(3);
+    expect(screen.queryByText(/Chỉ người quản lý/)).not.toBeInTheDocument();
   });
 
   it("states retention, no selling and the hotline for data requests", () => {
@@ -195,6 +205,10 @@ describe("Privacy policy page", () => {
       expect(container.textContent?.toLowerCase()).toContain(phrase);
     }
     expect(container).not.toHaveTextContent("sau khi yêu cầu hoàn tất");
+    expect(container).toHaveTextContent(
+      "(ví dụ: khi đổi trạng thái, giao việc cho thợ hoặc sửa thông tin theo đề nghị của bạn)",
+    );
+    expect(container).not.toHaveTextContent("Chỉ người quản lý");
     expect(container).toHaveTextContent("không bán dữ liệu cá nhân");
     expect(container).toHaveTextContent(
       "xem, chỉnh sửa hoặc xóa dữ liệu cá nhân của mình bằng cách gọi hotline 0900 000 000",

@@ -76,10 +76,6 @@ services:
       FORM_TOKEN_SECRET: ${FORM_TOKEN_SECRET:?FORM_TOKEN_SECRET is required}
       # Fixed: exactly one proxy (Caddy) appends X-Forwarded-For. Do not raise it.
       TRUSTED_PROXY_HOPS: "1"
-      # Admin login, optional: an empty value disables only the admin. The hash
-      # has no "$", so it needs no escaping: docs/DEPLOY.md, Admin.
-      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
-      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
