@@ -658,3 +658,23 @@ nghị của bạn)". `pages.test.tsx` asserts each sentence piece and that "Ch�
   - Commands that copy the repo to a scratch folder with `rm -rf`, and mutation checks on copies, were denied by the
     permission system: do not attempt them. The "build with no .env file" check stays unverified.
   - The user may be running `scripts/dev.sh`; stopping it also stops the dev DB.
+- T7 part 2 (implementer, 2026-12-02): temp DB `t7b_<random>` in the dev Postgres, all 7 migrations applied, dropped at
+  the end (app_dev untouched, no `.env*` read by me). No production code changed.
+  - `npm run test:integration` on the temp DB: 12 files, 111 tests, all passed.
+  - Built server: `npm run build` ok; run with `node .next/standalone/server.js` (`next start` warns with `output:
+    standalone`), `NODE_ENV=production`, inline env. In production `FORM_TOKEN_SECRET` must not be the public sample
+    from env.example (health showed `db: down` until a random one was used). Next itself logs the "ADMIN_USERNAME and
+    ADMIN_PASSWORD_HASH are ignored" line because it loads `.env` at start.
+  - `staff:admin` refuses without a TTY (exit 2, "run this in an interactive terminal"), as specified. Accounts were
+    created by a scratchpad script that calls `hashAdminPassword` + `upsertAdminAccount` (the CLI's own core) for the
+    admin, plus a plain insert for a collaborator with `must_change_password = true`.
+  - Login (no-JS multipart POST via `curl --form-string`): 303 to `/admin`; wrong password: 200 + the single generic
+    alert, no Set-Cookie. Set-Cookie on success:
+    `__Host-admin_session=<43 chars>; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=lax` and
+    `__Host-staff_device=v1.<exp>.<43 chars>; Path=/; Max-Age=15552000 (180 d); Secure; HttpOnly; SameSite=strict`.
+  - Logout ("Đăng xuất" form): 303 to `/admin/dang-nhap`; only `__Host-admin_session` is cleared (expired 1970); no
+    Set-Cookie for the device cookie. Old token afterwards: 307 to login; `admin_sessions` row count 0.
+  - Must-change account: login 303 to `/admin`, then `/admin` and `/admin/yeu-cau/<id>` give 307 to
+    `/admin/doi-mat-khau`. Note: until T13 `/admin/doi-mat-khau` is not a 404 but a self-redirect loop, because the
+    catch-all `src/app/admin/[...rest]/page.tsx` calls `requireAdmin()` without `allowPasswordChange`. T13 replaces it
+    with the real page; no action needed before then.
