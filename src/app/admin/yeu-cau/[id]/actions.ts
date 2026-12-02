@@ -3,17 +3,18 @@
 import { revalidatePath } from "next/cache";
 import type { UpdateFormState } from "@/lib/admin";
 import { requireAdmin } from "@/server/admin/auth";
+import { requestScope } from "@/server/admin/permissions";
+import { readUpdateForm } from "@/server/admin/requests-schema";
 import {
   updateRepairRequest,
   type UpdateOutcome,
-} from "@/server/admin/requests-repo";
-import { readUpdateForm } from "@/server/admin/requests-schema";
+} from "@/server/admin/requests-write-repo";
 
 export async function updateRequestAction(
   _prev: UpdateFormState,
   fd: FormData,
 ): Promise<UpdateFormState> {
-  await requireAdmin();
+  const session = await requireAdmin();
   const form = readUpdateForm(fd);
   if (!form.ok) {
     const { fieldErrors, values } = form;
@@ -27,7 +28,10 @@ export async function updateRequestAction(
   };
   let outcome: UpdateOutcome;
   try {
-    outcome = await updateRepairRequest(form.data);
+    outcome = await updateRepairRequest(form.data, {
+      scope: requestScope(session),
+      actorId: session.accountId,
+    });
   } catch {
     // Fixed text only: an error here could carry the note or request data.
     console.error("admin: update failed");

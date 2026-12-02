@@ -23,6 +23,7 @@ import type { DbExecutor } from "@/server/db/types";
 import { guard } from "./guard";
 import type { RequestScope } from "./permissions";
 import { scopeWhere } from "./request-scope";
+import { versionColumn } from "./request-version";
 
 // Rows hold personal data: every function goes through `guard`.
 
@@ -82,8 +83,6 @@ export interface JobDetail {
   version: string;
 }
 
-export type UpdateOutcome = "saved" | "unchanged" | "conflict" | "not_found";
-
 const baseColumns = {
   id: repairRequests.id,
   createdAt: repairRequests.createdAt,
@@ -100,9 +99,6 @@ const listColumns = {
   ...baseColumns,
   assigneeName: staffAccounts.displayName,
 };
-
-// Text, because a JS Date drops the microseconds.
-const versionColumn = sql<string>`to_char(${repairRequests.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 function statusCondition(filter: AdminStatusFilter) {
   if (filter === "all") return undefined;
@@ -285,54 +281,4 @@ export async function getJob(
       .where(and(eq(repairRequests.id, id), scopeWhere(scope)));
     return row ?? null;
   });
-}
-
-/**
- * Saves status and note in one transaction, only if the row still has the
- * version the admin saw. Writes nothing when nothing differs, so `updated_at`
- * (the retention clock) does not move. A status change adds one history event.
- */
-export async function updateRepairRequest(
-  input: {
-    id: string;
-    status: RequestStatus;
-    adminNote: string | null;
-    version: string;
-  },
-  db: DbExecutor = getDb(),
-): Promise<UpdateOutcome> {
-  return guard("updateRepairRequest", () =>
-    db.transaction(async (tx): Promise<UpdateOutcome> => {
-      // The row lock keeps the version check valid until commit.
-      const [current] = await tx
-        .select({
-          status: repairRequests.status,
-          adminNote: repairRequests.adminNote,
-          version: versionColumn,
-        })
-        .from(repairRequests)
-        .where(eq(repairRequests.id, input.id))
-        .for("update");
-      if (!current) return "not_found";
-      if (current.version !== input.version) return "conflict";
-
-      const statusChanged = current.status !== input.status;
-      if (!statusChanged && current.adminNote === input.adminNote) {
-        return "unchanged";
-      }
-
-      await tx
-        .update(repairRequests)
-        .set({ status: input.status, adminNote: input.adminNote })
-        .where(eq(repairRequests.id, input.id));
-      if (statusChanged) {
-        await tx.insert(requestStatusEvents).values({
-          requestId: input.id,
-          fromStatus: current.status,
-          toStatus: input.status,
-        });
-      }
-      return "saved";
-    }),
-  );
 }

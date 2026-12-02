@@ -2,12 +2,13 @@ import { revalidatePath } from "next/cache";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UPDATE_INITIAL_STATE } from "@/lib/admin";
 import { requireAdmin } from "@/server/admin/auth";
-import { updateRepairRequest } from "@/server/admin/requests-repo";
+import { TEST_SESSION } from "@/server/admin/auth.test-helpers";
+import { updateRepairRequest } from "@/server/admin/requests-write-repo";
 import { updateRequestAction } from "./actions";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/admin/auth", () => ({ requireAdmin: vi.fn() }));
-vi.mock("@/server/admin/requests-repo", () => ({
+vi.mock("@/server/admin/requests-write-repo", () => ({
   updateRepairRequest: vi.fn(),
 }));
 
@@ -32,6 +33,7 @@ const VALUES = { status: "contacted", note: "Hẹn 9h\nmang thang" };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(requireAdmin).mockResolvedValue(TEST_SESSION);
   vi.mocked(updateRepairRequest).mockResolvedValue("saved");
 });
 
@@ -58,12 +60,32 @@ describe("updateRequestAction", () => {
   it("saves the normalised form", async () => {
     await submit();
 
-    expect(updateRepairRequest).toHaveBeenCalledExactlyOnceWith({
-      id: ID,
-      status: "contacted",
-      adminNote: VALUES.note,
-      version: VERSION,
+    expect(updateRepairRequest).toHaveBeenCalledExactlyOnceWith(
+      {
+        id: ID,
+        status: "contacted",
+        adminNote: VALUES.note,
+        version: VERSION,
+      },
+      { scope: { kind: "all" }, actorId: TEST_SESSION.accountId },
+    );
+  });
+
+  it("passes a technician's own scope, so the repository refuses it", async () => {
+    vi.mocked(requireAdmin).mockResolvedValue({
+      ...TEST_SESSION,
+      role: "technician",
     });
+
+    await submit();
+
+    expect(updateRepairRequest).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      {
+        scope: { kind: "assigned", accountId: TEST_SESSION.accountId },
+        actorId: TEST_SESSION.accountId,
+      },
+    );
   });
 
   it.each([

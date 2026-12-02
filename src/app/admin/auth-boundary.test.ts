@@ -11,8 +11,8 @@ import {
   countRequestsByStatus,
   getRepairRequest,
   listRepairRequests,
-  updateRepairRequest,
 } from "@/server/admin/requests-repo";
+import { updateRepairRequest } from "@/server/admin/requests-write-repo";
 import { hashSessionToken } from "@/server/admin/session";
 import {
   createSessionRow,
@@ -35,6 +35,8 @@ vi.mock("@/server/admin/requests-repo", () => ({
   countRequestsByStatus: vi.fn(),
   getRepairRequest: vi.fn(),
   listRepairRequests: vi.fn(),
+}));
+vi.mock("@/server/admin/requests-write-repo", () => ({
   updateRepairRequest: vi.fn(),
 }));
 vi.mock("@/server/admin/sessions-repo", () => ({

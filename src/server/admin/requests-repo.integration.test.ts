@@ -13,7 +13,6 @@ import {
   getJob,
   getRepairRequest,
   listRepairRequests,
-  updateRepairRequest,
 } from "./requests-repo";
 import {
   at,
@@ -408,14 +407,6 @@ describe("errors", () => {
     [
       "getJob",
       (tx: DbTx) => getJob(id, { kind: "assigned", accountId: id }, tx),
-    ],
-    [
-      "updateRepairRequest",
-      (tx: DbTx) =>
-        updateRepairRequest(
-          { id, status: "done", adminNote: NAME, version: SEEDED_VERSION },
-          tx,
-        ),
     ],
   ])("%s throws only the error code", async (name, run) => {
     await withRollback(async (tx) => {

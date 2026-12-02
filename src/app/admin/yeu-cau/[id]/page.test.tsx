@@ -18,6 +18,8 @@ vi.mock("@/server/admin/auth", () => ({
 }));
 vi.mock("@/server/admin/requests-repo", () => ({
   getRepairRequest: vi.fn(),
+}));
+vi.mock("@/server/admin/requests-write-repo", () => ({
   updateRepairRequest: vi.fn(),
 }));
 

@@ -5,11 +5,19 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 import { describe, expect, it } from "vitest";
 import * as schema from "@/server/db/schema";
-import { updateRepairRequest } from "./requests-repo";
+import {
+  assignRequest,
+  updateJobProgress,
+  updateRepairRequest,
+} from "./requests-write-repo";
 
 const ID = "3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c";
 const VERSION = "2026-11-30T07:05:00.123456Z";
 const NOTE = "Khách Nguyễn Văn An 0912345678";
+const ctx = {
+  scope: { kind: "all" },
+  actorId: "11111111-1111-4111-8111-111111111111",
+} as const;
 const input = {
   id: ID,
   status: "done" as const,
@@ -20,8 +28,9 @@ const input = {
 type Kind = "begin" | "select" | "update" | "insert" | "commit" | "rollback";
 
 /** The stored row is (new, null, VERSION). `failOn` makes that step throw. */
-function fakeDb(failOn?: Kind) {
+function fakeDb(failOn?: Kind, selects: unknown[][][] = []) {
   const statements: string[] = [];
+  const queue = [...selects];
   const client = {
     async query(query: string | { text: string }) {
       const text = typeof query === "string" ? query : query.text;
@@ -34,7 +43,9 @@ function fakeDb(failOn?: Kind) {
         });
       }
       return {
-        rows: text.startsWith("select") ? [["new", null, VERSION]] : [],
+        rows: text.startsWith("select")
+          ? (queue.shift() ?? [["new", null, VERSION]])
+          : [],
       };
     },
   };
@@ -45,11 +56,11 @@ function fakeDb(failOn?: Kind) {
   };
 }
 
-describe("updateRepairRequest transaction", () => {
+describe("write repo transactions: updateRepairRequest", () => {
   it("locks the row, then updates and adds history, then commits", async () => {
     const { db, statements, kinds } = fakeDb();
 
-    await expect(updateRepairRequest(input, db)).resolves.toBe("saved");
+    await expect(updateRepairRequest(input, ctx, db)).resolves.toBe("saved");
 
     expect(kinds()).toEqual(["begin", "select", "update", "insert", "commit"]);
     expect(statements[1]).toMatch(/ for update$/);
@@ -66,7 +77,7 @@ describe("updateRepairRequest transaction", () => {
     async (step) => {
       const { db, kinds } = fakeDb(step);
 
-      await expect(updateRepairRequest(input, db)).rejects.toThrow(
+      await expect(updateRepairRequest(input, ctx, db)).rejects.toThrow(
         "admin: updateRepairRequest failed",
       );
 
@@ -80,7 +91,7 @@ describe("updateRepairRequest transaction", () => {
     async (step) => {
       const { db } = fakeDb(step);
 
-      const error = await updateRepairRequest(input, db).then(
+      const error = await updateRepairRequest(input, ctx, db).then(
         () => expect.fail("should have failed"),
         (reason: unknown) => reason as Error,
       );
@@ -97,4 +108,94 @@ describe("updateRepairRequest transaction", () => {
       expect(error.stack).not.toContain(ID);
     },
   );
+});
+
+describe("write repo transactions: assignRequest", () => {
+  const TECH = "22222222-2222-4222-8222-222222222222";
+  const assign = { id: ID, assigneeId: TECH, version: VERSION };
+
+  it("locks the assignee for share before the request for update", async () => {
+    const { db, statements, kinds } = fakeDb(undefined, [
+      [["technician", null]],
+      [[null, VERSION]],
+    ]);
+
+    await expect(assignRequest(assign, ctx, db)).resolves.toBe("saved");
+
+    expect(kinds()).toEqual([
+      "begin",
+      "select",
+      "select",
+      "update",
+      "insert",
+      "commit",
+    ]);
+    expect(statements[1]).toContain('from "staff_accounts"');
+    expect(statements[1]).toMatch(/ for share$/);
+    expect(statements[2]).toContain('from "repair_requests"');
+    expect(statements[2]).toMatch(/ for update$/);
+    expect(statements[4]).toContain('insert into "request_assignment_events"');
+  });
+
+  it("takes the request lock only when clearing the assignee", async () => {
+    const { db, kinds } = fakeDb(undefined, [[[TECH, VERSION]]]);
+
+    await expect(
+      assignRequest({ ...assign, assigneeId: null }, ctx, db),
+    ).resolves.toBe("saved");
+
+    expect(kinds()).toEqual(["begin", "select", "update", "insert", "commit"]);
+  });
+
+  it("writes nothing for a collaborator, and refuses a technician scope", async () => {
+    const { db, kinds } = fakeDb(undefined, [
+      [["collaborator", null]],
+      [[null, VERSION]],
+    ]);
+
+    await expect(assignRequest(assign, ctx, db)).resolves.toBe(
+      "invalid_assignee",
+    );
+    expect(kinds()).not.toContain("update");
+    expect(kinds()).not.toContain("insert");
+
+    const other = fakeDb();
+    const scope = { kind: "assigned", accountId: TECH } as const;
+    await expect(
+      assignRequest(assign, { ...ctx, scope }, other.db),
+    ).resolves.toBe("not_found");
+    expect(other.statements).toEqual([]);
+  });
+});
+
+describe("write repo transactions: updateJobProgress", () => {
+  const scope = { kind: "assigned", accountId: ctx.actorId } as const;
+  const progress = {
+    id: ID,
+    toStatus: "in_progress",
+    version: VERSION,
+  } as const;
+
+  it("locks only repair_requests, then updates and adds history", async () => {
+    const { db, statements, kinds } = fakeDb(undefined, [
+      [["scheduled", VERSION]],
+    ]);
+
+    await expect(
+      updateJobProgress(progress, { ...ctx, scope }, db),
+    ).resolves.toBe("saved");
+
+    expect(kinds()).toEqual(["begin", "select", "update", "insert", "commit"]);
+    expect(statements[1]).toMatch(/ for update of "repair_requests"$/);
+    expect(statements[3]).toContain('insert into "request_status_events"');
+  });
+
+  it("refuses an all-scope caller without a query", async () => {
+    const { db, statements } = fakeDb();
+
+    await expect(updateJobProgress(progress, ctx, db)).resolves.toBe(
+      "not_found",
+    );
+    expect(statements).toEqual([]);
+  });
 });
