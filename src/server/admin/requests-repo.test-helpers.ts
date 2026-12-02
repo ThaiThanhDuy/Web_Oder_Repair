@@ -1,11 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql, TransactionRollbackError, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, expect } from "vitest";
 import type { RequestStatus } from "@/lib/booking";
+import type { StaffRole } from "@/lib/staff";
 import * as schema from "@/server/db/schema";
-import { repairRequests } from "@/server/db/schema";
+import { repairRequests, staffAccounts } from "@/server/db/schema";
 import type { DbTx } from "@/server/db/types";
 
 // The database may hold real requests. Every case runs on its own client inside
@@ -104,4 +105,24 @@ export async function readRequest(tx: DbTx, id: string) {
     .from(repairRequests)
     .where(eq(repairRequests.id, id));
   return row!;
+}
+
+/** A staff account named t-<8 hex>; rolled back with the test transaction. */
+export async function seedStaff(
+  tx: DbTx,
+  role: StaffRole,
+  displayName: string,
+  values: Partial<typeof staffAccounts.$inferInsert> = {},
+): Promise<string> {
+  const [row] = await tx
+    .insert(staffAccounts)
+    .values({
+      username: `t-${randomBytes(4).toString("hex")}`,
+      displayName,
+      role,
+      passwordHash: "hash",
+      ...values,
+    })
+    .returning({ id: staffAccounts.id });
+  return row!.id;
 }

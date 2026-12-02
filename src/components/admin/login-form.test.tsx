@@ -67,7 +67,10 @@ describe("LoginForm", () => {
       "Có quá nhiều lần đăng nhập sai. Vui lòng thử lại sau, có thể phải chờ tối đa 60 phút.",
     ],
     ["busy", "Hệ thống đang bận. Vui lòng thử lại sau vài giây."],
-    ["unavailable", "Tài khoản quản trị chưa được cấu hình trên máy chủ."],
+    [
+      "unavailable",
+      "Đăng nhập tạm thời không dùng được do lỗi cấu hình máy chủ.",
+    ],
     ["server_error", "Không đăng nhập được do lỗi máy chủ. Vui lòng thử lại."],
   ])(
     "shows the %s message, keeps the username, not the password",

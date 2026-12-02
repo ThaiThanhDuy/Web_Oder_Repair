@@ -28,9 +28,11 @@ function first(value: string | string[] | undefined): string | undefined {
 /** List query string; anything unexpected falls back to the default. */
 export function parseListParams(
   sp: Record<string, string | string[] | undefined>,
+  allowed: readonly AdminStatusFilter[] = ADMIN_STATUS_FILTERS,
 ): { filter: AdminStatusFilter; page: number } {
+  const filter = filterParam.parse(first(sp.status));
   return {
-    filter: filterParam.parse(first(sp.status)),
+    filter: allowed.includes(filter) ? filter : "open",
     page: pageParam.parse(first(sp.page)),
   };
 }
@@ -108,4 +110,56 @@ export function readUpdateForm(fd: FormData):
     fieldErrors,
     values: { status: text("status"), note: text("note") },
   };
+}
+
+const VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
+/** Reads the assign form (fields `id`, `assignee`, `version`); "" = unassign. */
+export function readAssignForm(fd: FormData):
+  | {
+      ok: true;
+      data: { id: string; assigneeId: string | null; version: string };
+    }
+  | { ok: false; assignee: string } {
+  const raw = fd.get("assignee");
+  const assignee = typeof raw === "string" ? raw : "";
+  const parsed = z
+    .object({
+      id: requestId,
+      assignee: z.union([z.literal(""), z.uuid()]),
+      version: z.string().regex(VERSION_PATTERN),
+    })
+    .safeParse({
+      id: fd.get("id"),
+      assignee: raw,
+      version: fd.get("version"),
+    });
+  if (!parsed.success) return { ok: false, assignee };
+  const { id, version } = parsed.data;
+  return {
+    ok: true,
+    data: { id, assigneeId: parsed.data.assignee || null, version },
+  };
+}
+
+/** Reads the progress form (fields `id`, `to`, `version`). */
+export function readProgressForm(
+  fd: FormData,
+):
+  | { ok: true; data: { id: string; toStatus: RequestStatus; version: string } }
+  | { ok: false } {
+  const parsed = z
+    .object({
+      id: requestId,
+      to: z.enum(REQUEST_STATUSES),
+      version: z.string().regex(VERSION_PATTERN),
+    })
+    .safeParse({
+      id: fd.get("id"),
+      to: fd.get("to"),
+      version: fd.get("version"),
+    });
+  if (!parsed.success) return { ok: false };
+  const { id, to, version } = parsed.data;
+  return { ok: true, data: { id, toStatus: to, version } };
 }

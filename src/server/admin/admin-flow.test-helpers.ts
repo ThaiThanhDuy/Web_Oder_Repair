@@ -3,24 +3,36 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { vi } from "vitest";
-import { adminSessions } from "@/server/db/schema";
+import type { StaffRole } from "@/lib/staff";
+import { adminSessions, staffAccounts } from "@/server/db/schema";
 import type { DbTx } from "@/server/db/types";
+import { createStaffAccount } from "./accounts-repo";
 import { getAdminSession, startAdminSession } from "./auth";
-import { parseAdminConfig, type AdminConfig } from "./config";
 import { hashSessionToken, newSessionToken } from "./session";
 
-/** A hash string in the stored format; unique, so the tag is the test's own. */
-export function configFor(username: string): AdminConfig {
-  const part = (bytes: number) => randomBytes(bytes).toString("base64url");
-  const { config } = parseAdminConfig(
+/** A staff account inside the (rolled-back) transaction; returns its id. */
+export async function newAccount(
+  tx: DbTx,
+  opts: { role?: StaffRole; mustChange?: boolean; disabled?: boolean } = {},
+): Promise<string> {
+  const created = await createStaffAccount(
     {
-      ADMIN_USERNAME: username,
-      ADMIN_PASSWORD_HASH: `argon2id.v19.m19456.t2.p1.${part(16)}.${part(32)}`,
+      username: `t-${randomBytes(4).toString("hex")}`,
+      displayName: "Test",
+      role: opts.role ?? "admin",
+      passwordHash: "not-a-real-hash",
     },
-    { argon2Available: true },
+    tx,
   );
-  if (!config.configured) throw new Error("test: bad config");
-  return config;
+  if (!created.ok) throw new Error("test: account not created");
+  await tx
+    .update(staffAccounts)
+    .set({
+      mustChangePassword: opts.mustChange ?? false,
+      disabledAt: opts.disabled ? sql`now()` : null,
+    })
+    .where(eq(staffAccounts.id, created.id));
+  return created.id;
 }
 
 /** One browser: a cookie jar that `activate` makes current. */
@@ -40,9 +52,9 @@ export function device() {
     activate,
     token: () => stored.get("admin_session"),
     plant: (value: string) => void stored.set("admin_session", value),
-    async logIn() {
+    async logIn(accountId: string) {
       activate();
-      await startAdminSession(newSessionToken());
+      await startAdminSession(accountId, newSessionToken());
       return stored.get("admin_session")!;
     },
     async session() {

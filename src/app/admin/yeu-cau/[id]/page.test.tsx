@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import { notFound } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requireAdmin } from "@/server/admin/auth";
+import { TEST_SESSION } from "@/server/admin/auth.test-helpers";
 import {
   getRepairRequest,
   type RequestDetail,
@@ -36,16 +37,22 @@ const REQUEST: RequestDetail = {
   consentAt: new Date("2026-11-30T07:05:00Z"),
   updatedAt: new Date("2026-11-30T09:30:00Z"),
   version: "2026-11-30T09:30:00.000000Z",
-  events: [
+  assigneeName: null,
+  assignee: null,
+  timeline: [
     {
+      kind: "status",
       fromStatus: "new",
       toStatus: "contacted",
-      changedAt: new Date("2026-11-30T09:30:00Z"),
+      actorName: null,
+      at: new Date("2026-11-30T09:30:00Z"),
     },
     {
+      kind: "status",
       fromStatus: null,
       toStatus: "new",
-      changedAt: new Date("2026-11-30T07:05:00Z"),
+      actorName: null,
+      at: new Date("2026-11-30T07:05:00Z"),
     },
   ],
 };
@@ -56,6 +63,7 @@ async function renderPage(id = ID) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(requireAdmin).mockResolvedValue(TEST_SESSION);
   vi.mocked(notFound).mockImplementation(() => {
     throw new Error("not-found");
   });
@@ -71,7 +79,9 @@ describe("admin request page", () => {
     await renderPage();
 
     expect(requireAdmin).toHaveBeenCalledBefore(vi.mocked(getRepairRequest));
-    expect(getRepairRequest).toHaveBeenCalledExactlyOnceWith(ID);
+    expect(getRepairRequest).toHaveBeenCalledExactlyOnceWith(ID, {
+      kind: "all",
+    });
   });
 
   it("reads no data without a session", async () => {

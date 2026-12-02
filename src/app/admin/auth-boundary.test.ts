@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UPDATE_INITIAL_STATE } from "@/lib/admin";
-import { getAdminConfig } from "@/server/admin/config";
+import { adminAvailable } from "@/server/admin/config";
 import {
   countRequestsByStatus,
   getRepairRequest,
@@ -16,9 +16,10 @@ import {
 import { hashSessionToken } from "@/server/admin/session";
 import {
   createSessionRow,
-  deleteAllSessions,
+  deleteAccountSessions,
   deleteSession,
   findValidSession,
+  type SessionAccount,
 } from "@/server/admin/sessions-repo";
 import UnknownPage from "./[...rest]/page";
 import * as logoutActions from "./actions";
@@ -29,7 +30,7 @@ import DetailPage from "./yeu-cau/[id]/page";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/server/admin/config", () => ({ getAdminConfig: vi.fn() }));
+vi.mock("@/server/admin/config", () => ({ adminAvailable: vi.fn() }));
 vi.mock("@/server/admin/requests-repo", () => ({
   countRequestsByStatus: vi.fn(),
   getRepairRequest: vi.fn(),
@@ -38,13 +39,20 @@ vi.mock("@/server/admin/requests-repo", () => ({
 }));
 vi.mock("@/server/admin/sessions-repo", () => ({
   createSessionRow: vi.fn(),
-  deleteAllSessions: vi.fn(),
+  deleteAccountSessions: vi.fn(),
   deleteSession: vi.fn(),
   findValidSession: vi.fn(),
 }));
 
 const ID = "3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c";
 const TOKEN = "t".repeat(43);
+const ACCOUNT: SessionAccount = {
+  accountId: "11111111-1111-4111-8111-111111111111",
+  username: "chucuahang",
+  displayName: "Chủ cửa hàng",
+  role: "admin",
+  mustChangePassword: false,
+};
 
 const jar = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
 
@@ -146,10 +154,10 @@ const STRANGERS: [string, () => void, boolean][] = [
     true, // the session lookup is the only query allowed
   ],
   [
-    "a token while the admin is not configured",
+    "a token while the admin is unavailable",
     () => {
       sendCookie(TOKEN);
-      vi.mocked(getAdminConfig).mockReturnValue({ configured: false });
+      vi.mocked(adminAvailable).mockReturnValue(false);
     },
     false,
   ],
@@ -163,7 +171,7 @@ function expectNoDataAccess(): void {
     updateRepairRequest,
     createSessionRow,
     deleteSession,
-    deleteAllSessions,
+    deleteAccountSessions,
   ]) {
     expect(query).not.toHaveBeenCalled();
   }
@@ -176,19 +184,8 @@ beforeEach(() => {
   vi.mocked(cookies).mockResolvedValue(
     jar as unknown as Awaited<ReturnType<typeof cookies>>,
   );
-  vi.mocked(getAdminConfig).mockReturnValue({
-    configured: true,
-    username: "chucuahang",
-    hash: {
-      memory: 19456,
-      passes: 2,
-      parallelism: 1,
-      salt: Buffer.alloc(16),
-      tag: Buffer.alloc(32),
-    },
-    credentialTag: "a".repeat(32),
-  });
-  vi.mocked(findValidSession).mockResolvedValue(false);
+  vi.mocked(adminAvailable).mockReturnValue(true);
+  vi.mocked(findValidSession).mockResolvedValue(null);
 });
 
 describe.each(STRANGERS)(
@@ -233,7 +230,7 @@ describe.each(STRANGERS)(
 describe("logout with a live session", () => {
   beforeEach(() => {
     sendCookie(TOKEN);
-    vi.mocked(findValidSession).mockResolvedValue(true);
+    vi.mocked(findValidSession).mockResolvedValue(ACCOUNT);
   });
 
   it("deletes only its own row from logoutAction", async () => {
@@ -242,15 +239,18 @@ describe("logout with a live session", () => {
     expect(deleteSession).toHaveBeenCalledExactlyOnceWith(
       hashSessionToken(TOKEN),
     );
-    expect(deleteAllSessions).not.toHaveBeenCalled();
+    expect(deleteAccountSessions).not.toHaveBeenCalled();
   });
 
-  it("deletes every row from logoutAllAction", async () => {
+  it("deletes only its own account's rows from logoutAllAction", async () => {
     await expect(logoutActions.logoutAllAction()).rejects.toMatchObject(
       TO_LOGIN,
     );
 
-    expect(deleteAllSessions).toHaveBeenCalledOnce();
+    expect(deleteAccountSessions).toHaveBeenCalledExactlyOnceWith(
+      ACCOUNT.accountId,
+    );
+    expect(deleteSession).not.toHaveBeenCalled();
   });
 });
 
@@ -274,7 +274,7 @@ describe("when the session lookup fails", () => {
 describe("the login page", () => {
   it("sends a signed-in admin to /admin only", async () => {
     sendCookie(TOKEN);
-    vi.mocked(findValidSession).mockResolvedValue(true);
+    vi.mocked(findValidSession).mockResolvedValue(ACCOUNT);
 
     await expect(LoginPage()).rejects.toMatchObject({
       digest: expect.stringMatching(/^NEXT_REDIRECT;[a-z]+;\/admin;/),

@@ -5,6 +5,7 @@ import { RequestCard } from "@/components/admin/request-card";
 import { StatusFilter } from "@/components/admin/status-filter";
 import type { AdminStatusFilter } from "@/lib/admin";
 import { requireAdmin } from "@/server/admin/auth";
+import { requestScope } from "@/server/admin/permissions";
 import {
   countRequestsByStatus,
   listRepairRequests,
@@ -76,11 +77,12 @@ export default async function AdminPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  const scope = requestScope(session);
   const { filter, page } = parseListParams(await searchParams);
   const [{ items, hasNext }, counts] = await Promise.all([
-    listRepairRequests({ filter, page }),
-    countRequestsByStatus(),
+    listRepairRequests({ filter, page }, scope),
+    countRequestsByStatus(scope),
   ]);
 
   return (

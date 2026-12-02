@@ -11,6 +11,8 @@ import {
   createRollbackRunner,
 } from "./requests-repo.test-helpers";
 
+const ALL = { kind: "all" } as const;
+
 const withRollback = createRollbackRunner();
 
 const eventsOf = (tx: DbTx, id: string) =>
@@ -52,7 +54,7 @@ describe("updateRepairRequest", () => {
       expect(await eventsOf(tx, id)).toEqual([
         { fromStatus: "new", toStatus: "scheduled" },
       ]);
-      expect((await getRepairRequest(id, tx))?.version).not.toBe(
+      expect((await getRepairRequest(id, ALL, tx))?.version).not.toBe(
         SEEDED_VERSION,
       );
       expect(await readRequest(tx, other)).toMatchObject({
@@ -143,7 +145,7 @@ describe("updateRepairRequest", () => {
   it("accepts the fresh version, and reopens a closed request", async () => {
     await withRollback(async (tx) => {
       const id = await seedRequest(tx, { status: "cancelled" });
-      const fresh = await getRepairRequest(id, tx);
+      const fresh = await getRepairRequest(id, ALL, tx);
 
       const outcome = await updateRepairRequest(
         { id, status: "new", adminNote: null, version: fresh!.version },

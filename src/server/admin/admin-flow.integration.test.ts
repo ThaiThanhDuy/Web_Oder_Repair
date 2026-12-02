@@ -1,5 +1,6 @@
 // Session rules end to end: real auth, repositories and Server Actions. Only
-// the cookie jar, the configured credentials and Next's cache are fake.
+// the cookie jar and Next's cache are fake; accounts are created in the
+// rolled-back transaction.
 //
 // The database may hold real rows, and login / logout-all delete sessions they
 // did not create. So getDb() returns ONLY the transaction of the running case,
@@ -23,8 +24,8 @@ import { UPDATE_INITIAL_STATE } from "@/lib/admin";
 import * as schema from "@/server/db/schema";
 import { requestStatusEvents } from "@/server/db/schema";
 import type { DbTx } from "@/server/db/types";
-import { age, configFor, device, rowOf } from "./admin-flow.test-helpers";
-import type { AdminConfig } from "./config";
+import { age, device, newAccount, rowOf } from "./admin-flow.test-helpers";
+import { requireAdmin } from "./auth";
 import {
   readRequest,
   SEEDED_VERSION,
@@ -34,7 +35,7 @@ import { hashSessionToken, newSessionToken } from "./session";
 
 const state = vi.hoisted(() => ({
   tx: undefined as unknown,
-  config: undefined as unknown,
+  available: true,
 }));
 
 vi.mock("@/server/db/client", () => ({
@@ -45,7 +46,7 @@ vi.mock("@/server/db/client", () => ({
 }));
 vi.mock("./config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./config")>()),
-  getAdminConfig: () => state.config,
+  adminAvailable: () => state.available,
 }));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -80,17 +81,21 @@ const toLogin = {
 };
 
 beforeEach(() => {
-  state.config = configFor("test-owner");
+  state.available = true;
 });
 
 describe("admin session, end to end", () => {
-  it("is valid after login and stores only the token hash", async () => {
+  it("is valid after login, carries the account and stores only the token hash", async () => {
     await withRollback(async (tx) => {
+      const accountId = await newAccount(tx, { role: "collaborator" });
       const phone = device();
-      const token = await phone.logIn();
+      const token = await phone.logIn(accountId);
 
-      await expect(phone.session()).resolves.toEqual({
+      await expect(phone.session()).resolves.toMatchObject({
         tokenHash: hashSessionToken(token),
+        accountId,
+        role: "collaborator",
+        mustChangePassword: false,
       });
       const row = await rowOf(tx, token);
       expect(row).toBeDefined();
@@ -99,8 +104,8 @@ describe("admin session, end to end", () => {
   });
 
   it("rejects the stored hash presented as a cookie", async () => {
-    await withRollback(async () => {
-      const token = await device().logIn();
+    await withRollback(async (tx) => {
+      const token = await device().logIn(await newAccount(tx));
       const thief = device();
       thief.plant(hashSessionToken(token));
 
@@ -114,7 +119,7 @@ describe("admin session, end to end", () => {
       const planted = newSessionToken();
       phone.plant(planted);
 
-      const token = await phone.logIn();
+      const token = await phone.logIn(await newAccount(tx));
 
       expect(token).not.toBe(planted);
       expect(await rowOf(tx, planted)).toBeUndefined();
@@ -129,7 +134,7 @@ describe("admin session, end to end", () => {
     async (column) => {
       await withRollback(async (tx) => {
         const phone = device();
-        const token = await phone.logIn();
+        const token = await phone.logIn(await newAccount(tx));
         await age(tx, token, column);
 
         await expect(phone.session()).resolves.toBeNull();
@@ -139,41 +144,56 @@ describe("admin session, end to end", () => {
     },
   );
 
-  it.each([
-    ["password", "test-owner"],
-    ["username", "test-owner-2"],
-  ])("ends when the %s changes", async (_what, username) => {
-    await withRollback(async () => {
+  it("ends at the next request when the account is disabled", async () => {
+    await withRollback(async (tx) => {
+      const accountId = await newAccount(tx);
       const phone = device();
-      await phone.logIn();
-      const before = state.config as Extract<AdminConfig, { configured: true }>;
+      await phone.logIn(accountId);
+      await expect(phone.session()).resolves.not.toBeNull();
 
-      // A new hash string, as after `admin:hash`, then a restart.
-      state.config = configFor(username);
-      expect((state.config as typeof before).credentialTag).not.toBe(
-        before.credentialTag,
-      );
+      await tx
+        .update(schema.staffAccounts)
+        .set({ disabledAt: new Date() })
+        .where(eq(schema.staffAccounts.id, accountId));
 
       await expect(phone.session()).resolves.toBeNull();
     });
   });
 
-  it("is refused while the admin is not configured", async () => {
-    await withRollback(async () => {
+  it("is refused while the admin is unavailable", async () => {
+    await withRollback(async (tx) => {
       const phone = device();
-      await phone.logIn();
-      state.config = { configured: false };
+      await phone.logIn(await newAccount(tx));
+      state.available = false;
 
       await expect(phone.session()).resolves.toBeNull();
+    });
+  });
+
+  it("sends a must-change account to the password page, except for allowPasswordChange", async () => {
+    await withRollback(async (tx) => {
+      const phone = device();
+      await phone.logIn(await newAccount(tx, { mustChange: true }));
+      phone.activate();
+
+      await expect(requireAdmin()).rejects.toMatchObject({
+        digest: expect.stringMatching(
+          /^NEXT_REDIRECT;[a-z]+;\/admin\/doi-mat-khau;/,
+        ),
+      });
+      await expect(
+        requireAdmin({ allowPasswordChange: true }),
+      ).resolves.toMatchObject({ mustChangePassword: true });
     });
   });
 
   it("cannot be replayed after logout; other devices stay in", async () => {
     await withRollback(async (tx) => {
+      const accountId = await newAccount(tx);
       const phone = device();
       const laptop = device();
-      const token = await phone.logIn();
-      await laptop.logIn();
+      const token = await phone.logIn(accountId);
+      await laptop.logIn(accountId);
 
       phone.activate();
       await expect(logoutAction()).rejects.toMatchObject(toLogin);
@@ -187,17 +207,21 @@ describe("admin session, end to end", () => {
     });
   });
 
-  it("ends on every device after logout-all", async () => {
-    await withRollback(async () => {
+  it("ends every device of the account after logout-all, and no other account", async () => {
+    await withRollback(async (tx) => {
+      const accountId = await newAccount(tx);
       const phone = device();
       const laptop = device();
-      await phone.logIn();
-      await laptop.logIn();
+      const colleague = device();
+      await phone.logIn(accountId);
+      await laptop.logIn(accountId);
+      await colleague.logIn(await newAccount(tx, { role: "technician" }));
 
       phone.activate();
       await expect(logoutAllAction()).rejects.toMatchObject(toLogin);
 
       await expect(laptop.session()).resolves.toBeNull();
+      await expect(colleague.session()).resolves.not.toBeNull();
     });
   });
 
@@ -205,9 +229,9 @@ describe("admin session, end to end", () => {
     ["logoutAction", logoutAction],
     ["logoutAllAction", logoutAllAction],
   ])("survives a forged %s from a stranger", async (_name, action) => {
-    await withRollback(async () => {
+    await withRollback(async (tx) => {
       const phone = device();
-      await phone.logIn();
+      await phone.logIn(await newAccount(tx));
       const stranger = device();
       stranger.plant(newSessionToken());
 
@@ -256,7 +280,7 @@ describe("updateRequestAction, end to end", () => {
       const id = await seedRequest(tx);
       const before = await readRequest(tx, id);
       const phone = device();
-      const token = await phone.logIn();
+      const token = await phone.logIn(await newAccount(tx));
       phone.activate();
       await expect(logoutAction()).rejects.toMatchObject(toLogin);
       const thief = device();
@@ -277,7 +301,7 @@ describe("updateRequestAction, end to end", () => {
       const id = await seedRequest(tx);
       const customer = await customerOf(tx, id);
       const phone = device();
-      await phone.logIn();
+      await phone.logIn(await newAccount(tx));
       const fd = updateForm(id);
 
       await expect(

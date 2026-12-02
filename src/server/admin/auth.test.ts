@@ -1,45 +1,41 @@
 import { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   endAdminSession,
   getAdminSession,
   requireAdmin,
+  requirePermission,
   startAdminSession,
 } from "./auth";
-import { getAdminConfig, type AdminConfig } from "./config";
+import { adminAvailable } from "./config";
 import { hashSessionToken } from "./session";
 import {
   createSessionRow,
-  deleteAllSessions,
+  deleteAccountSessions,
   deleteSession,
   findValidSession,
+  type SessionAccount,
 } from "./sessions-repo";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("./config", () => ({ getAdminConfig: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn(), notFound: vi.fn() }));
+vi.mock("./config", () => ({ adminAvailable: vi.fn() }));
 vi.mock("./sessions-repo", () => ({
   createSessionRow: vi.fn(),
-  deleteAllSessions: vi.fn(),
+  deleteAccountSessions: vi.fn(),
   deleteSession: vi.fn(),
   findValidSession: vi.fn(),
 }));
 
 const TOKEN = "t".repeat(43);
-const TAG = "a".repeat(32);
-const CONFIGURED: AdminConfig = {
-  configured: true,
+const ACCOUNT: SessionAccount = {
+  accountId: "11111111-1111-4111-8111-111111111111",
   username: "chucuahang",
-  hash: {
-    memory: 19456,
-    passes: 2,
-    parallelism: 1,
-    salt: Buffer.alloc(16),
-    tag: Buffer.alloc(32),
-  },
-  credentialTag: TAG,
+  displayName: "Chủ cửa hàng",
+  role: "admin",
+  mustChangePassword: false,
 };
 
 const jar = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
@@ -55,11 +51,14 @@ beforeEach(() => {
   vi.mocked(cookies).mockResolvedValue(
     jar as unknown as Awaited<ReturnType<typeof cookies>>,
   );
-  vi.mocked(getAdminConfig).mockReturnValue(CONFIGURED);
-  vi.mocked(findValidSession).mockResolvedValue(true);
+  vi.mocked(adminAvailable).mockReturnValue(true);
+  vi.mocked(findValidSession).mockResolvedValue(ACCOUNT);
   // The real redirect() works by throwing.
   vi.mocked(redirect).mockImplementation((url) => {
     throw new Error(`redirect:${url}`);
+  });
+  vi.mocked(notFound).mockImplementation(() => {
+    throw new Error("not-found");
   });
 });
 
@@ -81,29 +80,29 @@ describe("getAdminSession", () => {
     },
   );
 
-  it("is null without a configured admin, without a DB call", async () => {
+  it("is null while the admin is unavailable, without a DB call", async () => {
     sendCookie(TOKEN);
-    vi.mocked(getAdminConfig).mockReturnValue({ configured: false });
+    vi.mocked(adminAvailable).mockReturnValue(false);
 
     await expect(getAdminSession()).resolves.toBeNull();
     expect(findValidSession).not.toHaveBeenCalled();
   });
 
-  it("looks up the token hash with the current credential tag", async () => {
+  it("looks up the token hash and returns it with the account", async () => {
     sendCookie(TOKEN);
 
     await expect(getAdminSession()).resolves.toEqual({
       tokenHash: hashSessionToken(TOKEN),
+      ...ACCOUNT,
     });
     expect(findValidSession).toHaveBeenCalledExactlyOnceWith(
       hashSessionToken(TOKEN),
-      TAG,
     );
   });
 
-  it("is null when no live session matches", async () => {
+  it("is null when no live session matches (e.g. a disabled account)", async () => {
     sendCookie(TOKEN);
-    vi.mocked(findValidSession).mockResolvedValue(false);
+    vi.mocked(findValidSession).mockResolvedValue(null);
 
     await expect(getAdminSession()).resolves.toBeNull();
   });
@@ -135,8 +134,40 @@ describe("requireAdmin", () => {
 
     await expect(requireAdmin()).resolves.toEqual({
       tokenHash: hashSessionToken(TOKEN),
+      ...ACCOUNT,
     });
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  describe("while the password must be changed", () => {
+    beforeEach(() => {
+      sendCookie(TOKEN);
+      vi.mocked(findValidSession).mockResolvedValue({
+        ...ACCOUNT,
+        mustChangePassword: true,
+      });
+    });
+
+    it("redirects to the change page", async () => {
+      await expect(requireAdmin()).rejects.toThrow(
+        "redirect:/admin/doi-mat-khau",
+      );
+      expect(redirect).toHaveBeenCalledExactlyOnceWith("/admin/doi-mat-khau");
+    });
+
+    it("lets the change page through with allowPasswordChange", async () => {
+      await expect(
+        requireAdmin({ allowPasswordChange: true }),
+      ).resolves.toMatchObject({ mustChangePassword: true });
+      expect(redirect).not.toHaveBeenCalled();
+    });
+
+    it("sends a missing session to the login page first", async () => {
+      jar.get.mockReturnValue(undefined);
+      await expect(requireAdmin({ allowPasswordChange: true })).rejects.toThrow(
+        "redirect:/admin/dang-nhap",
+      );
+    });
   });
 
   it("redirects to the login page without a session", async () => {
@@ -145,15 +176,51 @@ describe("requireAdmin", () => {
   });
 });
 
+describe("requirePermission", () => {
+  it("returns the session when the role has the permission", async () => {
+    sendCookie(TOKEN);
+
+    await expect(requirePermission("accounts:manage")).resolves.toMatchObject({
+      role: "admin",
+    });
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it.each(["collaborator", "technician"] as const)(
+    "is a 404 for %s on accounts:manage",
+    async (role) => {
+      sendCookie(TOKEN);
+      vi.mocked(findValidSession).mockResolvedValue({ ...ACCOUNT, role });
+
+      await expect(requirePermission("accounts:manage")).rejects.toThrow(
+        "not-found",
+      );
+    },
+  );
+
+  it("redirects a must-change account before checking the role", async () => {
+    sendCookie(TOKEN);
+    vi.mocked(findValidSession).mockResolvedValue({
+      ...ACCOUNT,
+      mustChangePassword: true,
+    });
+
+    await expect(requirePermission("requests:read_all")).rejects.toThrow(
+      "redirect:/admin/doi-mat-khau",
+    );
+    expect(notFound).not.toHaveBeenCalled();
+  });
+});
+
 describe("startAdminSession", () => {
   it("stores only the token hash and sets the cookie", async () => {
     vi.stubEnv("NODE_ENV", "production");
 
-    await startAdminSession(TOKEN);
+    await startAdminSession(ACCOUNT.accountId, TOKEN);
 
     expect(createSessionRow).toHaveBeenCalledExactlyOnceWith(
       hashSessionToken(TOKEN),
-      TAG,
+      ACCOUNT.accountId,
     );
     expect(jar.set).toHaveBeenCalledExactlyOnceWith(
       "__Host-admin_session",
@@ -171,14 +238,16 @@ describe("startAdminSession", () => {
   it("sets no cookie when the row cannot be stored", async () => {
     vi.mocked(createSessionRow).mockRejectedValue(new Error("db down"));
 
-    await expect(startAdminSession(TOKEN)).rejects.toThrow("db down");
+    await expect(startAdminSession(ACCOUNT.accountId, TOKEN)).rejects.toThrow(
+      "db down",
+    );
     expect(jar.set).not.toHaveBeenCalled();
   });
 
-  it("creates no session without a configured admin", async () => {
-    vi.mocked(getAdminConfig).mockReturnValue({ configured: false });
+  it("creates no session while the admin is unavailable", async () => {
+    vi.mocked(adminAvailable).mockReturnValue(false);
 
-    await expect(startAdminSession(TOKEN)).rejects.toThrow(
+    await expect(startAdminSession(ACCOUNT.accountId, TOKEN)).rejects.toThrow(
       "admin: not configured",
     );
     expect(createSessionRow).not.toHaveBeenCalled();
@@ -202,14 +271,14 @@ describe("endAdminSession", () => {
       "a token with no live session",
       () => {
         sendCookie(TOKEN);
-        vi.mocked(findValidSession).mockResolvedValue(false);
+        vi.mocked(findValidSession).mockResolvedValue(null);
       },
     ],
     [
-      "a token while the admin is not configured",
+      "a token while the admin is unavailable",
       () => {
         sendCookie(TOKEN);
-        vi.mocked(getAdminConfig).mockReturnValue({ configured: false });
+        vi.mocked(adminAvailable).mockReturnValue(false);
       },
     ],
   ];
@@ -223,7 +292,7 @@ describe("endAdminSession", () => {
         await endAdminSession(scope);
 
         expect(deleteSession).not.toHaveBeenCalled();
-        expect(deleteAllSessions).not.toHaveBeenCalled();
+        expect(deleteAccountSessions).not.toHaveBeenCalled();
         expect(createSessionRow).not.toHaveBeenCalled();
         expect(jar.delete).toHaveBeenCalledExactlyOnceWith(DELETED);
       },
@@ -240,7 +309,7 @@ describe("endAdminSession", () => {
       );
 
       expect(deleteSession).not.toHaveBeenCalled();
-      expect(deleteAllSessions).not.toHaveBeenCalled();
+      expect(deleteAccountSessions).not.toHaveBeenCalled();
       expect(jar.delete).not.toHaveBeenCalled();
     });
   });
@@ -253,23 +322,25 @@ describe("endAdminSession", () => {
     expect(deleteSession).toHaveBeenCalledExactlyOnceWith(
       hashSessionToken(TOKEN),
     );
-    expect(deleteAllSessions).not.toHaveBeenCalled();
+    expect(deleteAccountSessions).not.toHaveBeenCalled();
     expect(jar.delete).toHaveBeenCalledExactlyOnceWith(DELETED);
   });
 
-  it("deletes all rows and the cookie", async () => {
+  it("deletes only the sessions of the own account and the cookie", async () => {
     sendCookie(TOKEN);
 
     await endAdminSession("all");
 
-    expect(deleteAllSessions).toHaveBeenCalledOnce();
+    expect(deleteAccountSessions).toHaveBeenCalledExactlyOnceWith(
+      ACCOUNT.accountId,
+    );
     expect(deleteSession).not.toHaveBeenCalled();
     expect(jar.delete).toHaveBeenCalledExactlyOnceWith(DELETED);
   });
 
   it.each([
-    ["a live", true],
-    ["a dead", false],
+    ["a live", ACCOUNT],
+    ["a dead", null],
   ])("expires the __Host- cookie of %s session", async (_what, live) => {
     vi.stubEnv("NODE_ENV", "production");
     sendCookie(TOKEN, "__Host-admin_session");

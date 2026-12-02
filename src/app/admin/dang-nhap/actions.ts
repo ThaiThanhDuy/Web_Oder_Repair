@@ -1,18 +1,24 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ADMIN_LIMITS, type LoginFormState } from "@/lib/admin";
 import { startAdminSession } from "@/server/admin/auth";
-import { getAdminConfig } from "@/server/admin/config";
+import { findLoginAccount } from "@/server/admin/accounts-repo";
+import { adminAvailable } from "@/server/admin/config";
+import {
+  deviceCookie,
+  signDeviceToken,
+  verifyDeviceToken,
+} from "@/server/admin/device-cookie";
+import { newSessionToken } from "@/server/admin/session";
 import {
   loginGate,
   loginLimiters,
   processLogin,
+  verifyStoredPassword,
   type LoginResult,
-} from "@/server/admin/login";
-import { verifyAdminPassword } from "@/server/admin/password";
-import { newSessionToken } from "@/server/admin/session";
+} from "@/server/admin/staff-login";
 import { getClientIp } from "@/server/client-ip";
 import { getServerEnv } from "@/server/env";
 
@@ -22,22 +28,39 @@ export async function loginAction(
 ): Promise<LoginFormState> {
   let result: LoginResult;
   try {
-    const clientIp = getClientIp(
-      await headers(),
-      getServerEnv().TRUSTED_PROXY_HOPS,
-    );
+    const env = getServerEnv();
+    const now = Date.now();
+    const jar = await cookies();
+    const device = deviceCookie(process.env.NODE_ENV);
+    const clientIp = getClientIp(await headers(), env.TRUSTED_PROXY_HOPS);
     result = await processLogin(
       fd,
-      { nowMs: Date.now(), clientIp },
+      { nowMs: now, clientIp },
       {
-        config: getAdminConfig(),
-        verify: verifyAdminPassword,
+        available: adminAvailable(),
+        findAccount: (name) => findLoginAccount(name),
+        verify: verifyStoredPassword,
         newToken: newSessionToken,
+        isTrustedDevice: (name) =>
+          verifyDeviceToken(
+            jar.get(device.name)?.value,
+            name,
+            now,
+            env.FORM_TOKEN_SECRET,
+          ),
         limiters: loginLimiters,
         gate: loginGate,
       },
     );
-    if (result.ok) await startAdminSession(result.token);
+    if (result.ok) {
+      await startAdminSession(result.accountId, result.token);
+      // Remembers this browser for this username; it authenticates nothing.
+      jar.set(
+        device.name,
+        signDeviceToken(result.username, now, env.FORM_TOKEN_SECRET),
+        device.options,
+      );
+    }
   } catch {
     // Fixed text only: an error here could carry credentials or request data.
     console.error("admin: login failed (server error)");

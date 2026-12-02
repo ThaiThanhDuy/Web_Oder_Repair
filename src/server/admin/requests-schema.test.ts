@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ADMIN_STATUS_FILTERS } from "@/lib/admin";
 import { REQUEST_STATUSES } from "@/lib/booking";
+import { TECH_STATUS_FILTERS } from "@/lib/staff";
 import {
   isRequestId,
   parseListParams,
+  readAssignForm,
+  readProgressForm,
   readUpdateForm,
 } from "./requests-schema";
 
@@ -62,6 +65,23 @@ describe("parseListParams", () => {
   ])("reads page %j as 1", (page) => {
     expect(parseListParams({ page }).page).toBe(1);
   });
+});
+
+describe("parseListParams with an allowed list", () => {
+  it.each(TECH_STATUS_FILTERS)("accepts the allowed filter %s", (filter) => {
+    expect(
+      parseListParams({ status: filter }, TECH_STATUS_FILTERS).filter,
+    ).toBe(filter);
+  });
+
+  it.each(["new", "contacted", "scheduled", "in_progress", "junk"])(
+    "reads the filter %s as open when it is not allowed",
+    (status) => {
+      expect(
+        parseListParams({ status, page: "2" }, TECH_STATUS_FILTERS),
+      ).toEqual({ filter: "open", page: 2 });
+    },
+  );
 });
 
 describe("isRequestId", () => {
@@ -198,5 +218,80 @@ describe("readUpdateForm", () => {
       fieldErrors: { note: NOTE_ERROR, form: FORM_ERROR },
       values: { status: "junk", note },
     });
+  });
+});
+
+const TECH_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+function formOf(fields: Record<string, string | undefined>): FormData {
+  const fd = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) fd.set(key, value);
+  }
+  return fd;
+}
+
+describe("readAssignForm", () => {
+  it("reads an assignee", () => {
+    expect(
+      readAssignForm(formOf({ id: ID, assignee: TECH_ID, version: VERSION })),
+    ).toEqual({
+      ok: true,
+      data: { id: ID, assigneeId: TECH_ID, version: VERSION },
+    });
+  });
+
+  it("reads an empty assignee as unassign", () => {
+    expect(
+      readAssignForm(formOf({ id: ID, assignee: "", version: VERSION })),
+    ).toEqual({
+      ok: true,
+      data: { id: ID, assigneeId: null, version: VERSION },
+    });
+  });
+
+  it.each([
+    ["a missing assignee", { id: ID, version: VERSION }, ""],
+    [
+      "a non-uuid assignee",
+      { id: ID, assignee: "abc", version: VERSION },
+      "abc",
+    ],
+    [
+      "a padded assignee",
+      { id: ID, assignee: ` ${TECH_ID}`, version: VERSION },
+      ` ${TECH_ID}`,
+    ],
+    ["a bad id", { id: "x", assignee: TECH_ID, version: VERSION }, TECH_ID],
+    ["a missing id", { assignee: TECH_ID, version: VERSION }, TECH_ID],
+    ["a bad version", { id: ID, assignee: TECH_ID, version: "1" }, TECH_ID],
+    ["a missing version", { id: ID, assignee: "" }, ""],
+  ])("rejects %s and echoes the assignee", (_name, fields, assignee) => {
+    expect(readAssignForm(formOf(fields))).toEqual({ ok: false, assignee });
+  });
+
+  it("echoes an empty assignee for a file upload", () => {
+    const fd = formOf({ id: ID, version: VERSION });
+    fd.set("assignee", new File(["x"], "a.txt"));
+    expect(readAssignForm(fd)).toEqual({ ok: false, assignee: "" });
+  });
+});
+
+describe("readProgressForm", () => {
+  it.each(REQUEST_STATUSES)("reads the target status %s", (to) => {
+    expect(readProgressForm(formOf({ id: ID, to, version: VERSION }))).toEqual({
+      ok: true,
+      data: { id: ID, toStatus: to, version: VERSION },
+    });
+  });
+
+  it.each([
+    ["an unknown status", { id: ID, to: "finished", version: VERSION }],
+    ["a missing status", { id: ID, version: VERSION }],
+    ["a bad id", { id: "x", to: "done", version: VERSION }],
+    ["a bad version", { id: ID, to: "done", version: "now" }],
+    ["a missing version", { id: ID, to: "done" }],
+  ])("rejects %s", (_name, fields) => {
+    expect(readProgressForm(formOf(fields))).toEqual({ ok: false });
   });
 });

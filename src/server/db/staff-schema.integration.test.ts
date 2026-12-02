@@ -207,7 +207,6 @@ describe("staff account references", () => {
       const tokenHash = "f".repeat(64);
       await tx.insert(adminSessions).values({
         tokenHash,
-        credentialTag: "legacy",
         accountId: account.id,
         expiresAt: new Date(Date.now() + 60_000),
       });
@@ -222,19 +221,14 @@ describe("staff account references", () => {
     });
   });
 
-  it("still accepts a legacy session without an account", async () => {
+  it("refuses a session without an account", async () => {
     await inRollback(async (tx) => {
-      const tokenHash = "e".repeat(64);
-      await tx.insert(adminSessions).values({
-        tokenHash,
-        credentialTag: "legacy",
+      const insert = tx.insert(adminSessions).values({
+        tokenHash: "e".repeat(64),
+        accountId: null as unknown as string,
         expiresAt: new Date(Date.now() + 60_000),
       });
-      const [row] = await tx
-        .select()
-        .from(adminSessions)
-        .where(eq(adminSessions.tokenHash, tokenHash));
-      expect(row?.accountId).toBeNull();
+      await expect(insert).rejects.toThrow();
     });
   });
 });

@@ -133,11 +133,9 @@ export const adminSessions = pgTable(
   "admin_sessions",
   {
     tokenHash: varchar("token_hash", { length: 64 }).primaryKey(),
-    credentialTag: varchar("credential_tag", { length: 32 }).notNull(),
-    // Nullable until 0006_staff_sessions makes it required and drops credentialTag.
-    accountId: uuid("account_id").references(() => staffAccounts.id, {
-      onDelete: "cascade",
-    }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

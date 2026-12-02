@@ -11,22 +11,41 @@ import { StatusHistory } from "@/components/admin/status-history";
 import { UpdateForm } from "@/components/admin/update-form";
 import { formatDateTimeVn } from "@/lib/format";
 import { requireAdmin } from "@/server/admin/auth";
-import { getRepairRequest } from "@/server/admin/requests-repo";
+import { requestScope } from "@/server/admin/permissions";
+import {
+  getRepairRequest,
+  type TimelineEvent,
+} from "@/server/admin/requests-repo";
 import { isRequestId } from "@/server/admin/requests-schema";
 import { updateRequestAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+// Interim: status events only, until the full timeline is rendered.
+function statusEvents(timeline: TimelineEvent[]) {
+  return timeline.flatMap((event) =>
+    event.kind === "status"
+      ? [
+          {
+            fromStatus: event.fromStatus,
+            toStatus: event.toStatus,
+            changedAt: event.at,
+          },
+        ]
+      : [],
+  );
+}
 
 export default async function AdminRequestPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const { id } = await params;
   // Before any query: Postgres would log an invalid uuid literal.
   if (!isRequestId(id)) notFound();
-  const request = await getRepairRequest(id);
+  const request = await getRepairRequest(id, requestScope(session));
   if (!request) notFound();
 
   return (
@@ -55,7 +74,7 @@ export default async function AdminRequestPage({
               adminNote={request.adminNote}
             />
           </section>
-          <StatusHistory events={request.events} />
+          <StatusHistory events={statusEvents(request.timeline)} />
         </div>
 
         <p className="mt-4 text-center text-sm text-muted">

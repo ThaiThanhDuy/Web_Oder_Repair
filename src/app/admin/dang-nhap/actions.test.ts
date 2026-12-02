@@ -1,27 +1,46 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOGIN_INITIAL_STATE } from "@/lib/admin";
 import { startAdminSession } from "@/server/admin/auth";
-import { loginGate, loginLimiters, processLogin } from "@/server/admin/login";
+import {
+  loginGate,
+  loginLimiters,
+  processLogin,
+} from "@/server/admin/staff-login";
 import { loginAction } from "./actions";
 
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+const { setCookie } = vi.hoisted(() => ({ setCookie: vi.fn() }));
+
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined, set: setCookie }),
+}));
+vi.mock("@/server/admin/accounts-repo", () => ({ findLoginAccount: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`redirect:${url}`);
   }),
 }));
 vi.mock("@/server/env", () => ({
-  getServerEnv: () => ({ TRUSTED_PROXY_HOPS: 0 }),
+  getServerEnv: () => ({
+    TRUSTED_PROXY_HOPS: 0,
+    FORM_TOKEN_SECRET: "s".repeat(40),
+  }),
 }));
 vi.mock("@/server/admin/auth", () => ({ startAdminSession: vi.fn() }));
-vi.mock("@/server/admin/config", () => ({
-  getAdminConfig: () => ({ configured: false }),
-}));
-vi.mock("@/server/admin/login", () => ({
+vi.mock("@/server/admin/config", () => ({ adminAvailable: () => true }));
+vi.mock("@/server/admin/staff-login", () => ({
   loginGate: {},
   loginLimiters: {},
   processLogin: vi.fn(),
+  verifyStoredPassword: vi.fn(),
 }));
+
+const OK = {
+  ok: true,
+  token: "new-token",
+  accountId: "acc-1",
+  username: "owner",
+} as const;
 
 function form(username: string): FormData {
   const fd = new FormData();
@@ -40,13 +59,21 @@ describe("loginAction", () => {
   afterEach(() => log.mockReset());
 
   it("starts a session, then redirects to /admin", async () => {
-    vi.mocked(processLogin).mockResolvedValue({ ok: true, token: "new-token" });
+    vi.mocked(processLogin).mockResolvedValue(OK);
 
     await expect(
       loginAction(LOGIN_INITIAL_STATE, form("owner")),
     ).rejects.toThrow("redirect:/admin");
 
-    expect(startAdminSession).toHaveBeenCalledExactlyOnceWith("new-token");
+    expect(startAdminSession).toHaveBeenCalledExactlyOnceWith(
+      "acc-1",
+      "new-token",
+    );
+    expect(setCookie).toHaveBeenCalledExactlyOnceWith(
+      "staff_device",
+      expect.stringMatching(/^v1\.\d{10}\./),
+      expect.objectContaining({ httpOnly: true, sameSite: "strict" }),
+    );
     expect(processLogin).toHaveBeenCalledWith(
       expect.any(FormData),
       expect.objectContaining({ clientIp: null }),
@@ -64,10 +91,11 @@ describe("loginAction", () => {
     ).resolves.toEqual(state);
 
     expect(startAdminSession).not.toHaveBeenCalled();
+    expect(setCookie).not.toHaveBeenCalled();
   });
 
   it("maps errors to server_error and logs a fixed line only", async () => {
-    vi.mocked(processLogin).mockResolvedValue({ ok: true, token: "new-token" });
+    vi.mocked(processLogin).mockResolvedValue(OK);
     vi.mocked(startAdminSession).mockRejectedValueOnce(new Error("secret"));
 
     await expect(

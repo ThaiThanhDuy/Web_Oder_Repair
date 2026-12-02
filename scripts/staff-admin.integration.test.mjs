@@ -85,8 +85,8 @@ describe("upsertAdminAccount against postgres", () => {
       const open = await insertRequest(id, "in_progress");
       const done = await insertRequest(id, "done");
       await client.query(
-        `insert into admin_sessions (token_hash, credential_tag, account_id, expires_at)
-         values ($1, 'x', $2, now() + interval '1 day')`,
+        `insert into admin_sessions (token_hash, account_id, expires_at)
+         values ($1, $2, now() + interval '1 day')`,
         ["it".padEnd(64, "0"), id],
       );
 

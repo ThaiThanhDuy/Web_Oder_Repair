@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { LOGIN_LIMITS } from "@/server/admin/login";
+import { LOGIN_LIMITS } from "@/server/admin/staff-login";
 import { LoginForm } from "./login-form";
 
 describe("rate_limited message", () => {

@@ -17,11 +17,11 @@ export default async function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="rounded-card border border-line bg-white p-4 shadow-sm">
           <p className="text-sm font-bold text-brand">{siteConfig.name}</p>
-          <h1 className="mt-1 text-2xl">Đăng nhập quản trị</h1>
+          <h1 className="mt-1 text-2xl">Đăng nhập</h1>
           <LoginForm action={loginAction} />
         </div>
         <p className="mt-4 text-center text-sm text-muted">
-          Trang dành riêng cho chủ cửa hàng.
+          Trang dành riêng cho nhân viên của cửa hàng.
         </p>
       </div>
     </main>

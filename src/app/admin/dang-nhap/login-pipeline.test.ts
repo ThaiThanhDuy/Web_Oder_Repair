@@ -1,19 +1,38 @@
 // loginAction with the REAL pipeline, limiters, gate and client-IP parsing.
-// Only argon2, the session store, headers and env are fake.
+// Only argon2, the account and session stores, headers, cookies and env are fake.
 import { redirect } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOGIN_INITIAL_STATE } from "@/lib/admin";
 import { startAdminSession } from "@/server/admin/auth";
-import { LOGIN_LIMITS, loginGate, loginLimiters } from "@/server/admin/login";
+import { findLoginAccount } from "@/server/admin/accounts-repo";
+import { verifyDeviceToken } from "@/server/admin/device-cookie";
 import { verifyAdminPassword } from "@/server/admin/password";
+import {
+  DUMMY_HASH,
+  LOGIN_LIMITS,
+  loginGate,
+  loginLimiters,
+} from "@/server/admin/staff-login";
 import { loginAction } from "./actions";
 
-const { requestHeaders } = vi.hoisted(() => ({
+const { requestHeaders, jar } = vi.hoisted(() => ({
   requestHeaders: { current: new Headers() },
+  // `known` is what the browser sends; `set` records what the action stores.
+  jar: {
+    known: new Map<string, string>(),
+    set: vi.fn(),
+  },
 }));
 
 vi.mock("next/headers", () => ({
   headers: async () => requestHeaders.current,
+  cookies: async () => ({
+    get: (name: string) => {
+      const value = jar.known.get(name);
+      return value === undefined ? undefined : { name, value };
+    },
+    set: jar.set,
+  }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
@@ -21,25 +40,20 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 vi.mock("@/server/env", () => ({
-  getServerEnv: () => ({ TRUSTED_PROXY_HOPS: 1 }),
+  getServerEnv: () => ({ TRUSTED_PROXY_HOPS: 1, FORM_TOKEN_SECRET: SECRET }),
 }));
 vi.mock("@/server/admin/auth", () => ({ startAdminSession: vi.fn() }));
-vi.mock("@/server/admin/password", () => ({ verifyAdminPassword: vi.fn() }));
-vi.mock("@/server/admin/config", () => ({
-  getAdminConfig: () => ({
-    configured: true,
-    username: "secret-owner",
-    hash: {
-      memory: 19456,
-      passes: 2,
-      parallelism: 1,
-      salt: Buffer.alloc(16),
-      tag: Buffer.alloc(32),
-    },
-    credentialTag: "c".repeat(32),
-  }),
+vi.mock("@/server/admin/password", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/admin/password")>()),
+  verifyAdminPassword: vi.fn(),
 }));
+vi.mock("@/server/admin/accounts-repo", () => ({ findLoginAccount: vi.fn() }));
+vi.mock("@/server/admin/config", () => ({ adminAvailable: () => true }));
 
+const SECRET = "s".repeat(40);
+const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
+// A valid stored hash that is not DUMMY_HASH; the fake argon2 tells them apart.
+const ACCOUNT_HASH = DUMMY_HASH.replace("q7W2", "A7W2");
 const RIGHT = "right-Passw0rd-secret";
 const WRONG = "wrong-Passw0rd-secret";
 const CLIENT_IP = "203.0.113.77";
@@ -50,6 +64,10 @@ function from(peer: string, spoofed?: string): void {
   requestHeaders.current = new Headers({
     "x-forwarded-for": spoofed ? `${spoofed}, ${peer}` : peer,
   });
+}
+
+function isAccountHash(parsed: { salt: Buffer }): boolean {
+  return parsed.salt.toString("base64url").startsWith("A7W2");
 }
 
 function submit(
@@ -63,9 +81,13 @@ function submit(
   return loginAction(LOGIN_INITIAL_STATE, fd);
 }
 
-async function failFrom(peer: string, times: number): Promise<void> {
+async function failFrom(
+  peer: string,
+  times: number,
+  username = "secret-owner",
+): Promise<void> {
   from(peer);
-  for (let i = 0; i < times; i += 1) await submit(WRONG);
+  for (let i = 0; i < times; i += 1) await submit(WRONG, {}, username);
 }
 
 const CONSOLE = ["log", "info", "warn", "error", "debug", "trace"] as const;
@@ -76,15 +98,23 @@ beforeEach(() => {
   vi.setSystemTime(START);
   vi.clearAllMocks();
   loginLimiters.ip.reset();
+  loginLimiters.account.reset();
   loginLimiters.global.reset();
+  jar.known.clear();
   logged.length = 0;
   for (const method of CONSOLE) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       logged.push(args);
     });
   }
+  vi.mocked(findLoginAccount).mockImplementation(async (name) =>
+    name === "secret-owner"
+      ? { id: ACCOUNT_ID, passwordHash: ACCOUNT_HASH, disabled: false }
+      : null,
+  );
+  // Right only for the right password against the account's own hash.
   vi.mocked(verifyAdminPassword).mockImplementation(
-    async (password) => password === RIGHT,
+    async (password, parsed) => password === RIGHT && isAccountHash(parsed),
   );
   from(CLIENT_IP);
 });
@@ -113,9 +143,51 @@ describe("login redirect target", () => {
       "redirect:/admin",
     );
 
-    const [token] = vi.mocked(startAdminSession).mock.calls[0]!;
+    const [, token] = vi.mocked(startAdminSession).mock.calls[0]!;
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(token).not.toBe("f".repeat(43));
+  });
+});
+
+describe("login sessions and device cookie", () => {
+  it("starts the session for the account, then sets the device cookie", async () => {
+    await expect(submit(RIGHT)).rejects.toThrow("redirect:/admin");
+
+    expect(startAdminSession).toHaveBeenCalledExactlyOnceWith(
+      ACCOUNT_ID,
+      expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+    );
+    const [name, value, options] = jar.set.mock.calls[0]!;
+    expect(name).toBe("staff_device");
+    expect(options).toMatchObject({ httpOnly: true, sameSite: "strict" });
+    expect(verifyDeviceToken(value, "secret-owner", Date.now(), SECRET)).toBe(
+      true,
+    );
+    expect(jar.set).toHaveBeenCalledOnce();
+  });
+
+  it("sets no cookie when the login is refused", async () => {
+    await submit(WRONG);
+    expect(jar.set).not.toHaveBeenCalled();
+  });
+
+  it("lets a known device past the account lockout, not past the IP one", async () => {
+    await expect(submit(RIGHT)).rejects.toThrow("redirect:/admin");
+    const device = jar.set.mock.calls[0]![1] as string;
+    // Ten failures for this username from ten addresses, on unknown devices.
+    for (let i = 0; i < LOGIN_LIMITS.accountFailures; i += 1) {
+      from(`198.51.100.${i}`);
+      await submit(WRONG);
+    }
+
+    jar.known.set("staff_device", device);
+    from("192.0.2.50");
+    await expect(submit(RIGHT)).rejects.toThrow("redirect:/admin");
+    jar.known.clear();
+    from("192.0.2.51");
+    await expect(submit(RIGHT)).resolves.toMatchObject({
+      status: "rate_limited",
+    });
   });
 });
 
@@ -177,7 +249,10 @@ describe("login limits through the action", () => {
 
   // Documents the global window that the next (failing) expectation is about.
   it("keeps a global lockout for the full 60 minutes", async () => {
-    for (let i = 0; i < 40; i += 1) await failFrom(`198.51.100.${i}`, 10);
+    // Different usernames, so that only the global limiter is reached.
+    for (let i = 0; i < 40; i += 1) {
+      await failFrom(`198.51.100.${i}`, 10, `user-${i}`);
+    }
     from(CLIENT_IP);
 
     for (const waited of [LOGIN_LIMITS.ipWindowMs, 59 * 60_000]) {
@@ -195,7 +270,7 @@ describe("login logging", () => {
   it("never writes credentials, the IP or a token, on any outcome", async () => {
     // success, wrong password, wrong username, over-long, then rate limited
     await expect(submit(RIGHT)).rejects.toThrow("redirect:/admin");
-    const token = vi.mocked(startAdminSession).mock.calls[0]![0];
+    const token = vi.mocked(startAdminSession).mock.calls[0]![1];
     await submit(WRONG);
     await submit(RIGHT, {}, "intruder-name-secret");
     await submit("x-secret".repeat(100));
@@ -229,6 +304,7 @@ describe("login logging", () => {
     await failFrom(CLIENT_IP, LOGIN_LIMITS.ipFailures);
     states.push(await submit(WRONG));
     loginLimiters.ip.reset();
+    loginLimiters.account.reset();
     expect(loginGate.tryAcquire()).toBe(true);
     expect(loginGate.tryAcquire()).toBe(true);
     states.push(await submit(WRONG));

@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RequestStatus } from "@/lib/booking";
 import { requireAdmin } from "@/server/admin/auth";
+import { TEST_SESSION } from "@/server/admin/auth.test-helpers";
 import {
   countRequestsByStatus,
   listRepairRequests,
@@ -39,12 +40,14 @@ function item(id: string, customerName: string): RequestListItem {
     urgency: "urgent",
     preferredTime: null,
     status: "new",
+    assigneeName: null,
   };
 }
 
 const AN = item("3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c", "Nguyễn Văn An");
 const BINH = item("7a1c2d3e-4b5f-4a6b-9c8d-0e1f2a3b4c5d", "Trần Thị Bình");
 const ITEMS = [AN, BINH];
+const ALL = { kind: "all" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -60,6 +63,7 @@ function hrefOf(name: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(requireAdmin).mockResolvedValue(TEST_SESSION);
   vi.mocked(listRepairRequests).mockResolvedValue({
     items: ITEMS,
     hasNext: false,
@@ -94,7 +98,7 @@ describe("admin list page", () => {
     let allow: () => void = () => {};
     vi.mocked(requireAdmin).mockReturnValue(
       new Promise((resolve) => {
-        allow = () => resolve({ tokenHash: "hash" });
+        allow = () => resolve(TEST_SESSION);
       }),
     );
 
@@ -111,28 +115,28 @@ describe("admin list page", () => {
   it("lists the open requests of page 1 by default", async () => {
     await renderPage();
 
-    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith({
-      filter: "open",
-      page: 1,
-    });
+    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith(
+      { filter: "open", page: 1 },
+      ALL,
+    );
   });
 
   it("passes the status and page from the URL", async () => {
     await renderPage({ status: "done", page: "3" });
 
-    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith({
-      filter: "done",
-      page: 3,
-    });
+    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith(
+      { filter: "done", page: 3 },
+      ALL,
+    );
   });
 
   it("falls back to the defaults for junk in the URL", async () => {
     await renderPage({ status: "junk", page: "0" });
 
-    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith({
-      filter: "open",
-      page: 1,
-    });
+    expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith(
+      { filter: "open", page: 1 },
+      ALL,
+    );
   });
 
   it("renders the heading, one card per request and chip counts", async () => {

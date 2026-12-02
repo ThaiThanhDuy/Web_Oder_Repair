@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq, gt, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { adminSessions } from "@/server/db/schema";
+import type { StaffRole } from "@/lib/staff";
+import { adminSessions, staffAccounts } from "@/server/db/schema";
 import type { DbExecutor } from "@/server/db/types";
 import { guard } from "./guard";
 import {
@@ -15,10 +16,18 @@ const idleCutoff = sql`now() - make_interval(days => ${SESSION_IDLE_DAYS})`;
 const touchCutoff = sql`now() - make_interval(mins => ${SESSION_TOUCH_MINUTES})`;
 const absoluteExpiry = sql`now() + make_interval(days => ${SESSION_ABSOLUTE_DAYS})`;
 
+export interface SessionAccount {
+  accountId: string;
+  username: string;
+  displayName: string;
+  role: StaffRole;
+  mustChangePassword: boolean;
+}
+
 /** Stores a new session and, in the same transaction, drops every dead row. */
 export async function createSessionRow(
   tokenHash: string,
-  credentialTag: string,
+  accountId: string,
   db: DbExecutor = getDb(),
 ): Promise<void> {
   await guard("createSessionRow", () =>
@@ -29,37 +38,44 @@ export async function createSessionRow(
           or(
             lte(adminSessions.expiresAt, sql`now()`),
             lte(adminSessions.lastSeenAt, idleCutoff),
-            ne(adminSessions.credentialTag, credentialTag),
           ),
         );
       await tx
         .insert(adminSessions)
-        .values({ tokenHash, credentialTag, expiresAt: absoluteExpiry });
+        .values({ tokenHash, accountId, expiresAt: absoluteExpiry });
     }),
   );
 }
 
-/** True for a live session of the current credentials; extends its idle window. */
+/**
+ * The account of a live session, else null. A disabled account has no valid
+ * session. Extends the idle window.
+ */
 export async function findValidSession(
   tokenHash: string,
-  credentialTag: string,
   db: DbExecutor = getDb(),
-): Promise<boolean> {
+): Promise<SessionAccount | null> {
   return guard("findValidSession", async () => {
     const [row] = await db
       .select({
+        accountId: staffAccounts.id,
+        username: staffAccounts.username,
+        displayName: staffAccounts.displayName,
+        role: staffAccounts.role,
+        mustChangePassword: staffAccounts.mustChangePassword,
         needsTouch: sql<boolean>`${adminSessions.lastSeenAt} <= ${touchCutoff}`,
       })
       .from(adminSessions)
+      .innerJoin(staffAccounts, eq(staffAccounts.id, adminSessions.accountId))
       .where(
         and(
           eq(adminSessions.tokenHash, tokenHash),
-          eq(adminSessions.credentialTag, credentialTag),
+          isNull(staffAccounts.disabledAt),
           gt(adminSessions.expiresAt, sql`now()`),
           gt(adminSessions.lastSeenAt, idleCutoff),
         ),
       );
-    if (!row) return false;
+    if (!row) return null;
 
     // At most one write per touch window, not one per request.
     if (row.needsTouch) {
@@ -68,7 +84,13 @@ export async function findValidSession(
         .set({ lastSeenAt: sql`now()` })
         .where(eq(adminSessions.tokenHash, tokenHash));
     }
-    return true;
+    return {
+      accountId: row.accountId,
+      username: row.username,
+      displayName: row.displayName,
+      role: row.role,
+      mustChangePassword: row.mustChangePassword,
+    };
   });
 }
 
@@ -83,10 +105,14 @@ export async function deleteSession(
   });
 }
 
-export async function deleteAllSessions(
+/** Every session of one account (all its devices). */
+export async function deleteAccountSessions(
+  accountId: string,
   db: DbExecutor = getDb(),
 ): Promise<void> {
-  await guard("deleteAllSessions", async () => {
-    await db.delete(adminSessions);
+  await guard("deleteAccountSessions", async () => {
+    await db
+      .delete(adminSessions)
+      .where(eq(adminSessions.accountId, accountId));
   });
 }
