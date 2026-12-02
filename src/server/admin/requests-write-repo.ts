@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { RequestStatus } from "@/lib/booking";
 import { getDb } from "@/server/db/client";
 import {
@@ -136,6 +136,9 @@ export async function assignRequest(
 /**
  * A technician moves their own job along `TECH_TRANSITIONS`. The row must be in
  * their scope; anything else answers like an unknown id and writes nothing.
+ * The acting account is locked `for share` first (accounts before requests) and
+ * must still be active, so a request in flight while the account is disabled
+ * cannot reopen a kept done job.
  */
 export async function updateJobProgress(
   input: { id: string; toStatus: RequestStatus; version: string },
@@ -146,6 +149,18 @@ export async function updateJobProgress(
   const { scope } = ctx;
   return guard("updateJobProgress", () =>
     db.transaction(async (tx): Promise<ProgressOutcome> => {
+      const [actor] = await tx
+        .select({ id: staffAccounts.id })
+        .from(staffAccounts)
+        .where(
+          and(
+            eq(staffAccounts.id, ctx.actorId),
+            isNull(staffAccounts.disabledAt),
+          ),
+        )
+        .for("share");
+      if (!actor) return "not_found";
+
       const [current] = await tx
         .select({ status: repairRequests.status, version: versionColumn })
         .from(repairRequests)

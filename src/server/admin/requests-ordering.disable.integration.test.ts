@@ -131,30 +131,25 @@ describe("assigning against disabling the same technician", () => {
     });
   });
 
-  it.fails(
-    "BUG: a technician disabled meanwhile cannot reopen a kept done job (in-flight request)",
-    async () => {
-      await withRollback(async (tx) => {
-        const { admin, one, desk } = await setup(tx, "done");
-        const id = await seedRequest(tx, { status: "done", assignedTo: one });
-        await tx
-          .insert(requestStatusEvents)
-          .values({ requestId: id, toStatus: "done" });
-        const version = (await getJob(id, assignedScope(one), tx))!.version;
-        // The request passed requireAdmin() just before the disable committed.
-        await setAccountDisabled({ id: one, disabled: true }, admin, tx);
+  it("a technician disabled meanwhile cannot reopen a kept done job (in-flight request)", async () => {
+    await withRollback(async (tx) => {
+      const { admin, one, desk } = await setup(tx, "done");
+      const id = await seedRequest(tx, { status: "done", assignedTo: one });
+      await tx
+        .insert(requestStatusEvents)
+        .values({ requestId: id, toStatus: "done" });
+      const version = (await getJob(id, assignedScope(one), tx))!.version;
+      // The request passed requireAdmin() just before the disable committed.
+      await setAccountDisabled({ id: one, disabled: true }, admin, tx);
 
-        const outcome = await updateJobProgress(
-          { id, toStatus: "in_progress", version },
-          desk(one),
-          tx,
-        );
+      const outcome = await updateJobProgress(
+        { id, toStatus: "in_progress", version },
+        desk(one),
+        tx,
+      );
 
-        // Expected: the repository refuses work for a disabled account. Actual:
-        // "saved", leaving an open job assigned to a disabled technician that
-        // nothing un-assigns until an admin notices "(đã khóa)".
-        expect(outcome).toBe("not_found");
-      });
-    },
-  );
+      // The repository refuses work for a disabled account.
+      expect(outcome).toBe("not_found");
+    });
+  });
 });

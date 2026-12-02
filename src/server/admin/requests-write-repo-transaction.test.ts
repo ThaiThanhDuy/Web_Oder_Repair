@@ -176,8 +176,9 @@ describe("write repo transactions: updateJobProgress", () => {
     version: VERSION,
   } as const;
 
-  it("locks only repair_requests, then updates and adds history", async () => {
+  it("locks the active actor for share, then the request, then writes", async () => {
     const { db, statements, kinds } = fakeDb(undefined, [
+      [[ctx.actorId]],
       [["scheduled", VERSION]],
     ]);
 
@@ -185,9 +186,30 @@ describe("write repo transactions: updateJobProgress", () => {
       updateJobProgress(progress, { ...ctx, scope }, db),
     ).resolves.toBe("saved");
 
-    expect(kinds()).toEqual(["begin", "select", "update", "insert", "commit"]);
-    expect(statements[1]).toMatch(/ for update of "repair_requests"$/);
-    expect(statements[3]).toContain('insert into "request_status_events"');
+    expect(kinds()).toEqual([
+      "begin",
+      "select",
+      "select",
+      "update",
+      "insert",
+      "commit",
+    ]);
+    expect(statements[1]).toContain('from "staff_accounts"');
+    expect(statements[1]).toContain('"disabled_at" is null');
+    expect(statements[1]).toMatch(/ for share$/);
+    expect(statements[2]).toMatch(/ for update of "repair_requests"$/);
+    expect(statements[4]).toContain('insert into "request_status_events"');
+  });
+
+  it("writes nothing and never locks the request when the actor is not active", async () => {
+    const { db, statements, kinds } = fakeDb(undefined, [[]]);
+
+    await expect(
+      updateJobProgress(progress, { ...ctx, scope }, db),
+    ).resolves.toBe("not_found");
+
+    expect(kinds()).toEqual(["begin", "select", "commit"]);
+    expect(statements.join("\n")).not.toContain("repair_requests");
   });
 
   it("refuses an all-scope caller without a query", async () => {
