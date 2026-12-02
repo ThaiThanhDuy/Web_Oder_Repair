@@ -1,40 +1,24 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminHeader } from "@/components/admin/admin-header";
+import { AssignForm } from "@/components/admin/assign-form";
 import {
   DETAIL_CARD,
   DETAIL_HEADING,
   RequestInfo,
   RequestSummary,
 } from "@/components/admin/request-details";
-import { StatusHistory } from "@/components/admin/status-history";
+import { Timeline } from "@/components/admin/timeline";
 import { UpdateForm } from "@/components/admin/update-form";
 import { formatDateTimeVn } from "@/lib/format";
 import { requireAdmin } from "@/server/admin/auth";
-import { requestScope } from "@/server/admin/permissions";
-import {
-  getRepairRequest,
-  type TimelineEvent,
-} from "@/server/admin/requests-repo";
+import { listActiveTechnicians } from "@/server/admin/accounts-repo";
+import { can, requestScope } from "@/server/admin/permissions";
+import { getRepairRequest } from "@/server/admin/requests-repo";
 import { isRequestId } from "@/server/admin/requests-schema";
-import { updateRequestAction } from "./actions";
+import { assignRequestAction, updateRequestAction } from "./actions";
 
 export const dynamic = "force-dynamic";
-
-// Interim: status events only, until the full timeline is rendered.
-function statusEvents(timeline: TimelineEvent[]) {
-  return timeline.flatMap((event) =>
-    event.kind === "status"
-      ? [
-          {
-            fromStatus: event.fromStatus,
-            toStatus: event.toStatus,
-            changedAt: event.at,
-          },
-        ]
-      : [],
-  );
-}
 
 export default async function AdminRequestPage({
   params,
@@ -45,8 +29,12 @@ export default async function AdminRequestPage({
   const { id } = await params;
   // Before any query: Postgres would log an invalid uuid literal.
   if (!isRequestId(id)) notFound();
+  // Technicians get their own job view (T12); this one is for read_all roles.
+  if (!can(session.role, "requests:read_all")) notFound();
   const request = await getRepairRequest(id, requestScope(session));
   if (!request) notFound();
+  const technicians = await listActiveTechnicians();
+  const { assignee } = request;
 
   return (
     <>
@@ -74,7 +62,47 @@ export default async function AdminRequestPage({
               adminNote={request.adminNote}
             />
           </section>
-          <StatusHistory events={statusEvents(request.timeline)} />
+          <section aria-labelledby="assign-heading" className={DETAIL_CARD}>
+            <h2 id="assign-heading" className={DETAIL_HEADING}>
+              Giao việc
+            </h2>
+            <p className="mt-2">
+              {assignee ? (
+                <>
+                  Đang giao: <strong>{assignee.displayName}</strong>
+                  {assignee.disabled && " (đã khóa)"}
+                </>
+              ) : (
+                "Chưa giao"
+              )}
+            </p>
+            {technicians.length === 0 && (
+              <p className="mt-2 text-muted">
+                Chưa có tài khoản thợ nào.
+                {can(session.role, "accounts:manage") && (
+                  <>
+                    {" "}
+                    <Link
+                      href="/admin/tai-khoan/moi"
+                      className="font-bold text-brand underline underline-offset-4"
+                    >
+                      Thêm tài khoản
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
+            {(technicians.length > 0 || assignee) && (
+              <AssignForm
+                action={assignRequestAction}
+                id={request.id}
+                version={request.version}
+                current={assignee}
+                technicians={technicians}
+              />
+            )}
+          </section>
+          <Timeline events={request.timeline} />
         </div>
 
         <p className="mt-4 text-center text-sm text-muted">

@@ -57,7 +57,10 @@ describe("admin entry point inventory", () => {
     expect(Object.keys(changePasswordActions)).toEqual([
       "changePasswordAction",
     ]);
-    expect(Object.keys(updateActions)).toEqual(["updateRequestAction"]);
+    expect(Object.keys(updateActions)).toEqual([
+      "updateRequestAction",
+      "assignRequestAction",
+    ]);
   });
 
   it("reads no data in the layout, error or not-found files", () => {

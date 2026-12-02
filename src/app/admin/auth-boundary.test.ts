@@ -6,12 +6,14 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ASSIGN_INITIAL_STATE,
   CHANGE_PASSWORD_INITIAL_STATE,
   UPDATE_INITIAL_STATE,
 } from "@/lib/admin";
 import {
   changeOwnPassword,
   getActivePasswordHash,
+  listActiveTechnicians,
 } from "@/server/admin/accounts-repo";
 import { adminAvailable } from "@/server/admin/config";
 import {
@@ -19,7 +21,10 @@ import {
   getRepairRequest,
   listRepairRequests,
 } from "@/server/admin/requests-repo";
-import { updateRepairRequest } from "@/server/admin/requests-write-repo";
+import {
+  assignRequest,
+  updateRepairRequest,
+} from "@/server/admin/requests-write-repo";
 import { hashSessionToken } from "@/server/admin/session";
 import {
   createSessionRow,
@@ -42,6 +47,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/admin/accounts-repo", () => ({
   changeOwnPassword: vi.fn(),
   getActivePasswordHash: vi.fn(),
+  listActiveTechnicians: vi.fn(),
 }));
 vi.mock("@/server/admin/config", () => ({ adminAvailable: vi.fn() }));
 vi.mock("@/server/admin/requests-repo", () => ({
@@ -50,6 +56,7 @@ vi.mock("@/server/admin/requests-repo", () => ({
   listRepairRequests: vi.fn(),
 }));
 vi.mock("@/server/admin/requests-write-repo", () => ({
+  assignRequest: vi.fn(),
   updateRepairRequest: vi.fn(),
 }));
 vi.mock("@/server/admin/sessions-repo", () => ({
@@ -83,6 +90,18 @@ function updateForm(overrides: Record<string, string> = {}): FormData {
     id: ID,
     status: "done",
     note: "forged",
+    version: "2026-11-30T07:05:00.123456Z",
+    ...overrides,
+  };
+  for (const [name, value] of Object.entries(fields)) fd.set(name, value);
+  return fd;
+}
+
+function assignForm(overrides: Record<string, string> = {}): FormData {
+  const fd = new FormData();
+  const fields = {
+    id: ID,
+    assignee: "22222222-2222-4222-8222-222222222222",
     version: "2026-11-30T07:05:00.123456Z",
     ...overrides,
   };
@@ -139,6 +158,23 @@ const ENTRY_POINTS: [string, () => Promise<unknown>][] = [
     "updateRequestAction with an empty post",
     () =>
       updateActions.updateRequestAction(UPDATE_INITIAL_STATE, new FormData()),
+  ],
+  [
+    "assignRequestAction with a valid forged post",
+    () => updateActions.assignRequestAction(ASSIGN_INITIAL_STATE, assignForm()),
+  ],
+  [
+    "assignRequestAction with an invalid forged post",
+    () =>
+      updateActions.assignRequestAction(
+        { status: "saved" },
+        assignForm({ id: "nope", assignee: "x" }),
+      ),
+  ],
+  [
+    "assignRequestAction with an empty post",
+    () =>
+      updateActions.assignRequestAction(ASSIGN_INITIAL_STATE, new FormData()),
   ],
   // Login, not a 404: a stranger must not learn which admin URLs exist.
   ["an unknown admin URL", () => UnknownPage()],
@@ -209,6 +245,8 @@ function expectNoDataAccess(): void {
     getRepairRequest,
     listRepairRequests,
     updateRepairRequest,
+    assignRequest,
+    listActiveTechnicians,
     getActivePasswordHash,
     changeOwnPassword,
     createSessionRow,

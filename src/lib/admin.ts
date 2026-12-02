@@ -72,6 +72,12 @@ export type UpdateFormState =
   | { status: "conflict" | "server_error"; values: UpdateValues };
 export const UPDATE_INITIAL_STATE: UpdateFormState = { status: "idle" };
 
+/** `assignee` is the select value as sent, so a failed save keeps the choice. */
+export type AssignFormState =
+  | { status: "idle" | "saved" | "unchanged" | "not_found" }
+  | { status: "conflict" | "invalid" | "server_error"; assignee: string };
+export const ASSIGN_INITIAL_STATE: AssignFormState = { status: "idle" };
+
 export type ChangePasswordFieldErrors = {
   current?: string;
   next?: string;

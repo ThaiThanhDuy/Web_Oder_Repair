@@ -2,6 +2,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { notFound } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { listActiveTechnicians } from "@/server/admin/accounts-repo";
 import { requireAdmin } from "@/server/admin/auth";
 import { TEST_SESSION } from "@/server/admin/auth.test-helpers";
 import {
@@ -16,14 +17,22 @@ vi.mock("@/server/admin/auth", () => ({
   requireAdmin: vi.fn(),
   endAdminSession: vi.fn(),
 }));
+vi.mock("@/server/admin/accounts-repo", () => ({
+  listActiveTechnicians: vi.fn(),
+}));
 vi.mock("@/server/admin/requests-repo", () => ({
   getRepairRequest: vi.fn(),
 }));
 vi.mock("@/server/admin/requests-write-repo", () => ({
+  assignRequest: vi.fn(),
   updateRepairRequest: vi.fn(),
 }));
 
 const ID = "3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c";
+const TECH = {
+  id: "22222222-2222-4222-8222-222222222222",
+  displayName: "Thợ An",
+};
 const REQUEST: RequestDetail = {
   id: ID,
   createdAt: new Date("2026-11-30T07:05:00Z"),
@@ -70,6 +79,7 @@ beforeEach(() => {
     throw new Error("not-found");
   });
   vi.mocked(getRepairRequest).mockResolvedValue(REQUEST);
+  vi.mocked(listActiveTechnicians).mockResolvedValue([TECH]);
 });
 
 describe("admin request page", () => {
@@ -194,14 +204,168 @@ describe("admin request page", () => {
     );
   });
 
-  it("shows the status history newest first", async () => {
+  it("shows the history newest first, without actors on legacy events", async () => {
     await renderPage();
 
-    const history = screen.getByRole("region", { name: "Lịch sử trạng thái" });
+    const history = screen.getByRole("region", { name: "Lịch sử" });
     const items = within(history).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
       "Mới → Đã liên hệ16:30 30/11/2026",
       "Tạo yêu cầu · Mới14:05 30/11/2026",
     ]);
+  });
+
+  it("names the actor and describes assignments", async () => {
+    const at = new Date("2026-11-30T09:30:00Z");
+    vi.mocked(getRepairRequest).mockResolvedValue({
+      ...REQUEST,
+      timeline: [
+        {
+          kind: "assignment",
+          fromName: "An",
+          toName: "Bình",
+          actorName: "Lan",
+          at,
+        },
+        {
+          kind: "assignment",
+          fromName: null,
+          toName: "An",
+          actorName: null,
+          at,
+        },
+        {
+          kind: "assignment",
+          fromName: "An",
+          toName: null,
+          actorName: "Lan",
+          at,
+        },
+        {
+          kind: "status",
+          fromStatus: "new",
+          toStatus: "done",
+          actorName: "Lan",
+          at,
+        },
+        {
+          kind: "status",
+          fromStatus: null,
+          toStatus: "new",
+          actorName: null,
+          at,
+        },
+      ],
+    });
+
+    await renderPage();
+
+    const history = screen.getByRole("region", { name: "Lịch sử" });
+    expect(
+      within(history)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Giao lại: An → Bình16:30 30/11/2026 · Lan",
+      "Giao cho An16:30 30/11/2026 · Hệ thống",
+      "Bỏ giao An16:30 30/11/2026 · Lan",
+      "Mới → Hoàn thành16:30 30/11/2026 · Lan",
+      "Tạo yêu cầu · Mới16:30 30/11/2026",
+    ]);
+  });
+
+  describe("assignment card", () => {
+    const card = () => screen.getByRole("region", { name: "Giao việc" });
+
+    it("sits between the update form and the history", async () => {
+      await renderPage();
+
+      expect(
+        screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+      ).toEqual(["Thông tin yêu cầu", "Cập nhật", "Giao việc", "Lịch sử"]);
+    });
+
+    it("shows unassigned with the form and the technicians", async () => {
+      await renderPage();
+
+      expect(card()).toHaveTextContent("Chưa giao");
+      const select = within(card()).getByRole("combobox", {
+        name: "Giao cho thợ",
+      });
+      expect(select).toHaveValue("");
+      expect(
+        within(select).getByRole("option", { name: "Thợ An" }),
+      ).toBeInTheDocument();
+      const form = card().querySelector("form");
+      expect(form?.querySelector('input[name="id"]')).toHaveValue(ID);
+      expect(form?.querySelector('input[name="version"]')).toHaveValue(
+        REQUEST.version,
+      );
+    });
+
+    it("shows the current assignee", async () => {
+      vi.mocked(getRepairRequest).mockResolvedValue({
+        ...REQUEST,
+        assignee: { ...TECH, disabled: false },
+      });
+
+      await renderPage();
+
+      expect(card()).toHaveTextContent("Đang giao: Thợ An");
+      expect(
+        within(card()).getByRole("combobox", { name: "Giao cho thợ" }),
+      ).toHaveValue(TECH.id);
+    });
+
+    it("marks a locked assignee", async () => {
+      vi.mocked(getRepairRequest).mockResolvedValue({
+        ...REQUEST,
+        assignee: { id: "c", displayName: "Thợ Cũ", disabled: true },
+      });
+
+      await renderPage();
+
+      expect(card()).toHaveTextContent("Đang giao: Thợ Cũ (đã khóa)");
+      expect(
+        within(card()).getByRole("option", { name: "Thợ Cũ (đã khóa)" }),
+      ).toBeInTheDocument();
+    });
+
+    it("offers account creation to an admin when there are no technicians", async () => {
+      vi.mocked(listActiveTechnicians).mockResolvedValue([]);
+
+      await renderPage();
+
+      expect(card()).toHaveTextContent("Chưa có tài khoản thợ nào.");
+      expect(
+        within(card()).getByRole("link", { name: "Thêm tài khoản" }),
+      ).toHaveAttribute("href", "/admin/tai-khoan/moi");
+      expect(within(card()).queryByRole("combobox")).toBeNull();
+    });
+
+    it("does not offer account creation to a collaborator", async () => {
+      vi.mocked(requireAdmin).mockResolvedValue({
+        ...TEST_SESSION,
+        role: "collaborator",
+      });
+      vi.mocked(listActiveTechnicians).mockResolvedValue([]);
+
+      await renderPage();
+
+      expect(card()).toHaveTextContent("Chưa có tài khoản thợ nào.");
+      expect(within(card()).queryByRole("link")).toBeNull();
+    });
+  });
+
+  it("answers 404 to a technician without any query", async () => {
+    vi.mocked(requireAdmin).mockResolvedValue({
+      ...TEST_SESSION,
+      role: "technician",
+    });
+
+    await expect(renderPage()).rejects.toThrow("not-found");
+
+    expect(getRepairRequest).not.toHaveBeenCalled();
+    expect(listActiveTechnicians).not.toHaveBeenCalled();
   });
 });

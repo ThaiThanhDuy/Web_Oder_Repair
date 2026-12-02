@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { UpdateFormState } from "@/lib/admin";
+import type { AssignFormState, UpdateFormState } from "@/lib/admin";
 import { requireAdmin } from "@/server/admin/auth";
-import { requestScope } from "@/server/admin/permissions";
-import { readUpdateForm } from "@/server/admin/requests-schema";
+import { can, requestScope } from "@/server/admin/permissions";
+import { readAssignForm, readUpdateForm } from "@/server/admin/requests-schema";
 import {
+  assignRequest,
   updateRepairRequest,
   type UpdateOutcome,
 } from "@/server/admin/requests-write-repo";
@@ -15,6 +16,8 @@ export async function updateRequestAction(
   fd: FormData,
 ): Promise<UpdateFormState> {
   const session = await requireAdmin();
+  // Denied before the form is read: nothing is echoed back, no repo call.
+  if (!can(session.role, "requests:edit")) return { status: "not_found" };
   const form = readUpdateForm(fd);
   if (!form.ok) {
     const { fieldErrors, values } = form;
@@ -43,4 +46,39 @@ export async function updateRequestAction(
   return outcome === "conflict"
     ? { status: "conflict", values }
     : { status: outcome };
+}
+
+export async function assignRequestAction(
+  _prev: AssignFormState,
+  fd: FormData,
+): Promise<AssignFormState> {
+  const session = await requireAdmin();
+  if (!can(session.role, "requests:assign")) return { status: "not_found" };
+  const form = readAssignForm(fd);
+  if (!form.ok) return { status: "invalid", assignee: form.assignee };
+
+  // Sent back when nothing was saved, so the choice is not lost.
+  const assignee = form.data.assigneeId ?? "";
+  let outcome: Awaited<ReturnType<typeof assignRequest>>;
+  try {
+    outcome = await assignRequest(form.data, {
+      scope: requestScope(session),
+      actorId: session.accountId,
+    });
+  } catch {
+    // Fixed text only: an error here could carry request data.
+    console.error("admin: assign failed");
+    return { status: "server_error", assignee };
+  }
+
+  // Also re-renders this page with the stored data, including the new version.
+  revalidatePath("/admin", "layout");
+  switch (outcome) {
+    case "conflict":
+      return { status: "conflict", assignee };
+    case "invalid_assignee":
+      return { status: "invalid", assignee };
+    default:
+      return { status: outcome };
+  }
 }
