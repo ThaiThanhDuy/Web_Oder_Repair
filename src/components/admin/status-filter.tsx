@@ -32,9 +32,11 @@ function countFor(
 export function StatusFilter({
   active,
   counts,
+  filters = ADMIN_STATUS_FILTERS,
 }: {
   active: AdminStatusFilter;
   counts: Record<RequestStatus, number>;
+  filters?: readonly AdminStatusFilter[];
 }) {
   return (
     // Bleeds into the page's px-4 so chips scroll to the screen edge. The top
@@ -45,7 +47,7 @@ export function StatusFilter({
     >
       {/* As wide as all chips: a sticky chip cannot leave its parent's box. */}
       <div className="flex w-max gap-2 px-4">
-        {ADMIN_STATUS_FILTERS.map((filter) => (
+        {filters.map((filter) => (
           <Link
             key={filter}
             href={adminListHref(filter)}

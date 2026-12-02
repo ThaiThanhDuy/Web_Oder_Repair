@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { REQUEST_STATUSES, type RequestStatus } from "@/lib/booking";
 import { Pagination } from "./pagination";
+import { AdminHeader } from "./admin-header";
 import { RequestCard, type RequestCardData } from "./request-card";
 import { StatusBadge, UrgentBadge } from "./status-badge";
 import { StatusFilter } from "./status-filter";
@@ -47,6 +48,45 @@ function renderCard(overrides: Partial<RequestCardData> = {}) {
     </ul>,
   );
 }
+
+describe("AdminHeader", () => {
+  it.each([
+    ["admin", "An Quản · Quản trị viên"],
+    ["collaborator", "An Quản · Cộng tác viên"],
+    ["technician", "An Quản · Thợ"],
+  ] as const)("shows the name and role of a %s", (role, text) => {
+    render(<AdminHeader user={{ displayName: "An Quản", role }} />);
+
+    expect(screen.getByText(text)).toHaveClass("truncate");
+    expect(
+      screen.getByRole("button", { name: "Đăng xuất" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("StatusFilter", () => {
+  it("renders only the given filters", () => {
+    render(
+      <StatusFilter
+        active="done"
+        counts={COUNTS}
+        filters={["open", "done", "cancelled", "all"]}
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Lọc theo trạng thái" });
+
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((chip) => chip.textContent),
+    ).toEqual([
+      "Đang xử lý · 12",
+      "Hoàn thành · 30",
+      "Đã hủy · 3",
+      "Tất cả · 45",
+    ]);
+  });
+});
 
 describe("StatusBadge", () => {
   it.each(REQUEST_STATUSES)("shows the label for %s", (status) => {
@@ -168,6 +208,37 @@ describe("RequestCard", () => {
 
     expect(screen.getByText("Nước")).toBeInTheDocument();
     expect(container).not.toHaveTextContent("·");
+  });
+
+  it("shows the assignee only when asked to", () => {
+    const { container, unmount } = renderCard({ assigneeName: "Thợ Bình" });
+    expect(container).not.toHaveTextContent("Thợ:");
+    unmount();
+
+    const shown = render(
+      <ul>
+        <RequestCard
+          request={{ ...REQUEST, assigneeName: "Thợ Bình" }}
+          showAssignee
+        />
+      </ul>,
+    );
+    expect(shown.container).toHaveTextContent(
+      "Điện · Sáng thứ Bảy · Thợ: Thợ Bình",
+    );
+  });
+
+  it("says Chưa giao for an unassigned request when showing assignees", () => {
+    const { container } = render(
+      <ul>
+        <RequestCard
+          request={{ ...REQUEST, assigneeName: null }}
+          showAssignee
+        />
+      </ul>,
+    );
+
+    expect(container).toHaveTextContent("Điện · Sáng thứ Bảy · Chưa giao");
   });
 
   it("shows Gấp only when urgent", () => {

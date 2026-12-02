@@ -21,6 +21,8 @@ export interface RequestCardData {
   urgency: Urgency;
   preferredTime: string | null;
   status: RequestStatus;
+  /** Only read when `showAssignee` is set. */
+  assigneeName?: string | null;
 }
 
 const CATEGORY_COLORS: Record<ServiceCategory, string> = {
@@ -33,7 +35,13 @@ const CATEGORY_COLORS: Record<ServiceCategory, string> = {
  * The name link is stretched over the whole card (::after), so the card is one
  * tap target without nesting links. The call link sits above it (z-10).
  */
-export function RequestCard({ request }: { request: RequestCardData }) {
+export function RequestCard({
+  request,
+  showAssignee = false,
+}: {
+  request: RequestCardData;
+  showAssignee?: boolean;
+}) {
   return (
     <li className="relative rounded-card border border-line bg-white p-4 break-words shadow-sm transition-colors has-[h2_a:active]:bg-surface has-[h2_a:hover]:border-brand">
       <div className="flex flex-wrap items-center gap-2">
@@ -65,6 +73,12 @@ export function RequestCard({ request }: { request: RequestCardData }) {
         {request.preferredTime && (
           <span className="text-muted"> · {request.preferredTime}</span>
         )}
+        {showAssignee &&
+          (request.assigneeName ? (
+            <span className="text-muted"> · Thợ: {request.assigneeName}</span>
+          ) : (
+            <span className="text-muted"> · Chưa giao</span>
+          ))}
       </p>
 
       <p className="mt-1 line-clamp-2 text-muted">{request.address}</p>

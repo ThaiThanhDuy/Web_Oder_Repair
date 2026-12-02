@@ -50,7 +50,7 @@ export default async function AdminRequestPage({
 
   return (
     <>
-      <AdminHeader />
+      <AdminHeader user={session} />
       <main className="mx-auto max-w-3xl px-4 pt-2 pb-[calc(2rem+env(safe-area-inset-bottom))]">
         <Link
           href="/admin"

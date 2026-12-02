@@ -178,12 +178,15 @@ describe("admin list page", () => {
     await renderPage();
 
     expect(
+      screen.getByText("Chủ cửa hàng · Quản trị viên"),
+    ).toBeInTheDocument();
+    expect(
       screen.getByRole("button", { name: "Đăng xuất" }),
     ).toBeInTheDocument();
 
     const account = screen.getByRole("region", { name: "Tài khoản" });
     expect(account).toHaveTextContent(
-      "Đăng xuất trên mọi điện thoại và máy tính đang đăng nhập.",
+      "Đăng xuất tài khoản này trên mọi điện thoại và máy tính.",
     );
     const button = within(account).getByRole("button", {
       name: "Đăng xuất mọi thiết bị",
@@ -233,5 +236,155 @@ describe("admin list page without items", () => {
     expect(hrefOf("Về trang đầu")).toBe(href);
     expect(screen.queryByText(EMPTY)).toBeNull();
     expect(screen.queryByRole("link", { name: "Xem tất cả" })).toBeNull();
+  });
+});
+
+const COLLAB_SESSION = {
+  ...TEST_SESSION,
+  displayName: "Cộng Tác",
+  role: "collaborator" as const,
+};
+const TECH_SESSION = {
+  ...TEST_SESSION,
+  accountId: "22222222-2222-4222-8222-222222222222",
+  displayName: "Thợ An",
+  role: "technician" as const,
+};
+const TECH_SCOPE = { kind: "assigned", accountId: TECH_SESSION.accountId };
+
+describe("admin list page by role", () => {
+  beforeEach(() => {
+    vi.mocked(listRepairRequests).mockResolvedValue({
+      items: [{ ...AN, assigneeName: "Thợ Bình" }, BINH],
+      hasNext: false,
+    });
+  });
+
+  function chipLabels() {
+    const nav = screen.getByRole("navigation", { name: "Lọc theo trạng thái" });
+    return within(nav)
+      .getAllByRole("link")
+      .map((chip) => chip.textContent);
+  }
+
+  it.each([
+    ["admin", TEST_SESSION, "Chủ cửa hàng · Quản trị viên"],
+    ["collaborator", COLLAB_SESSION, "Cộng Tác · Cộng tác viên"],
+  ])(
+    "shows %s all requests with eight chips and assignees",
+    async (_r, session, who) => {
+      vi.mocked(requireAdmin).mockResolvedValue(session);
+
+      await renderPage();
+
+      expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith(
+        { filter: "open", page: 1 },
+        ALL,
+      );
+      expect(countRequestsByStatus).toHaveBeenCalledExactlyOnceWith(ALL);
+      expect(screen.getByText(who)).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Yêu cầu sửa chữa" }),
+      ).toBeInTheDocument();
+      expect(chipLabels()).toHaveLength(8);
+      expect(screen.getByText(/Thợ: Thợ Bình/)).toBeInTheDocument();
+      expect(screen.getByText(/Chưa giao/)).toBeInTheDocument();
+    },
+  );
+
+  it("links the change-password page for every role, accounts only for admin", async () => {
+    await renderPage();
+    const account = screen.getByRole("region", { name: "Tài khoản" });
+    expect(
+      within(account).getByRole("link", { name: "Đổi mật khẩu" }),
+    ).toHaveAttribute("href", "/admin/doi-mat-khau");
+    expect(
+      within(account).getByRole("link", { name: "Quản lý tài khoản" }),
+    ).toHaveAttribute("href", "/admin/tai-khoan");
+  });
+
+  it("hides the accounts link from a collaborator", async () => {
+    vi.mocked(requireAdmin).mockResolvedValue(COLLAB_SESSION);
+
+    await renderPage();
+
+    const account = screen.getByRole("region", { name: "Tài khoản" });
+    expect(
+      within(account).getByRole("link", { name: "Đổi mật khẩu" }),
+    ).toBeInTheDocument();
+    expect(
+      within(account).queryByRole("link", { name: "Quản lý tài khoản" }),
+    ).toBeNull();
+  });
+
+  describe("technician", () => {
+    beforeEach(() => {
+      vi.mocked(requireAdmin).mockResolvedValue(TECH_SESSION);
+    });
+
+    it("reads with the assigned scope and shows the job list chrome", async () => {
+      await renderPage();
+
+      expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith(
+        { filter: "open", page: 1 },
+        TECH_SCOPE,
+      );
+      expect(countRequestsByStatus).toHaveBeenCalledExactlyOnceWith(TECH_SCOPE);
+      expect(screen.getByText("Thợ An · Thợ")).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Việc được giao" }),
+      ).toBeInTheDocument();
+      expect(chipLabels()).toEqual([
+        "Đang xử lý · 12",
+        "Hoàn thành · 30",
+        "Đã hủy · 3",
+        "Tất cả · 45",
+      ]);
+    });
+
+    it("shows no assignee text and no accounts link", async () => {
+      await renderPage();
+
+      expect(screen.queryByText(/Thợ: /)).toBeNull();
+      expect(screen.queryByText(/Chưa giao/)).toBeNull();
+      const account = screen.getByRole("region", { name: "Tài khoản" });
+      expect(
+        within(account).getByRole("link", { name: "Đổi mật khẩu" }),
+      ).toBeInTheDocument();
+      expect(
+        within(account).queryByRole("link", { name: "Quản lý tài khoản" }),
+      ).toBeNull();
+    });
+
+    it("falls back to open for a filter technicians do not have", async () => {
+      await renderPage({ status: "new" });
+
+      expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith(
+        { filter: "open", page: 1 },
+        TECH_SCOPE,
+      );
+    });
+
+    it("keeps an allowed filter", async () => {
+      await renderPage({ status: "done" });
+
+      expect(listRepairRequests).toHaveBeenCalledExactlyOnceWith(
+        { filter: "done", page: 1 },
+        TECH_SCOPE,
+      );
+    });
+
+    it("has its own empty state", async () => {
+      vi.mocked(listRepairRequests).mockResolvedValue({
+        items: [],
+        hasNext: false,
+      });
+
+      await renderPage();
+
+      expect(
+        screen.getByText("Chưa có việc nào được giao cho bạn."),
+      ).toBeInTheDocument();
+    });
   });
 });
