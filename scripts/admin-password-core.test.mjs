@@ -129,13 +129,40 @@ describe("parseAdminHash", () => {
 });
 
 describe("checkPasswordPolicy", () => {
+  const varied = (length) => "abcdefgh".repeat(20).slice(0, length);
+
   it.each([
     [11, "too_short"],
     [12, null],
     [128, null],
     [129, "too_long"],
   ])("%i characters -> %s", (length, expected) => {
-    expect(checkPasswordPolicy("a".repeat(length))).toBe(expected);
+    expect(checkPasswordPolicy(varied(length))).toBe(expected);
+  });
+
+  it.each(["aaaaaaaaaaaa", "abababababab", "abcdeabcdeabcde"])(
+    "%s -> too_simple",
+    (password) => {
+      expect(checkPasswordPolicy(password)).toBe("too_simple");
+    },
+  );
+
+  it("accepts six distinct characters", () => {
+    expect(checkPasswordPolicy("abcdefabcdef")).toBeNull();
+  });
+
+  it("checks length before simplicity", () => {
+    expect(checkPasswordPolicy("aaa")).toBe("too_short");
+    expect(checkPasswordPolicy("a".repeat(129))).toBe("too_long");
+  });
+
+  it("counts distinct characters after NFC", () => {
+    const decomposed = "ậậậậậậậậậậậậ".normalize("NFD");
+    expect(checkPasswordPolicy(decomposed)).toBe("too_simple");
+    const mixed = "ạăâêôơưđáàảãạ";
+    expect(checkPasswordPolicy(mixed.normalize("NFD"))).toBe(
+      checkPasswordPolicy(mixed.normalize("NFC")),
+    );
   });
 
   it("counts the NFC length", () => {

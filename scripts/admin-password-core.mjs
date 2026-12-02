@@ -18,6 +18,8 @@ export const ARGON2_PARAMS = {
 };
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
+// Fewest distinct code points a password must contain.
+export const PASSWORD_MIN_DISTINCT = 6;
 
 const HASH_PATTERN =
   /^argon2id\.v19\.m(\d{5})\.t(\d{1,2})\.p(\d)\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
@@ -46,13 +48,15 @@ export function argon2Available() {
 
 /**
  * Length is counted after NFC, so that both Unicode forms get the same answer.
+ * Order: too_short, too_long, too_simple (fewer than 6 distinct code points).
  * @param {string} password
- * @returns {null | "too_short" | "too_long"}
+ * @returns {null | "too_short" | "too_long" | "too_simple"}
  */
 export function checkPasswordPolicy(password) {
-  const { length } = password.normalize("NFC");
-  if (length < PASSWORD_MIN) return "too_short";
-  if (length > PASSWORD_MAX) return "too_long";
+  const nfc = password.normalize("NFC");
+  if (nfc.length < PASSWORD_MIN) return "too_short";
+  if (nfc.length > PASSWORD_MAX) return "too_long";
+  if (new Set(nfc).size < PASSWORD_MIN_DISTINCT) return "too_simple";
   return null;
 }
 
