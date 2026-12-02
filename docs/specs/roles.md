@@ -678,3 +678,12 @@ nghị của bạn)". `pages.test.tsx` asserts each sentence piece and that "Ch�
     `/admin/doi-mat-khau`. Note: until T13 `/admin/doi-mat-khau` is not a 404 but a self-redirect loop, because the
     catch-all `src/app/admin/[...rest]/page.tsx` calls `requireAdmin()` without `allowPasswordChange`. T13 replaces it
     with the real page; no action needed before then.
+- Orchestrator (2026-12-02): review + security audit done (docs/security/audit-2026-12-02-roles.md). Fixed: RO-01 (separate
+  `pwchange:<accountId>` limiter), role check on the progress actor lock, docs sentences. Open, need the owner before launch:
+  RO-02 (technician can reopen/redo a done job, restarting the 3-day window and 24-month retention; contradicts the privacy text)
+  and RO-07 (is "Nhân viên" right if collaborators/technicians are outside contractors). Follow-ups, not fixed here: RO-03
+  (device cookie tied to username only, cannot be revoked), RO-04 (small races: login vs reset; status/assign do not re-check
+  actor active), RO-05 (admins can reset other admins, no change log), RO-06 (create/reset skip the argon2 gate), RO-08, RO-09,
+  RO-10. Not done: manual 375 px / JS-off check of /admin/doi-mat-khau and /admin/tai-khoan/[id]; tests for device-cookie through
+  the real loginAction and for log redaction across all repos. Reviewer accepted: not_allowed for malformed progress posts,
+  position-keyed JobProgressForm, '!'||uuid placeholder in the anonymise SQL, combined commits, unreachable last_admin branch.
