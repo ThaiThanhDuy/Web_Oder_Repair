@@ -19,7 +19,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "db:purge": "node --env-file-if-exists=.env scripts/purge.mjs",
-    "admin:hash": "node scripts/admin-hash.mjs",
+    "staff:admin": "node --env-file-if-exists=.env scripts/staff-admin.mjs",
     "smoke:proxy": "bash scripts/smoke-proxy.sh"
   },
   "dependencies": {
